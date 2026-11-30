@@ -2,7 +2,7 @@
 import type { ActionFeedback } from '~/composables/useActionFeedback'
 
 /**
- * 後台的動作結果列。
+ * 動作結果列（後台與前台共用）。
  *
  * 排在版面裡而不是浮在上面：不會蓋住正在看的那一列，捲動時也跟著走。
  * aria-live="polite" 讓螢幕閱讀器照樣會念出來 —— 這是彈出式通知

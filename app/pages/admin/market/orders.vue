@@ -334,7 +334,7 @@ const statusTone: Record<string, string> = {
       請先在銀行確認實際入帳，再按「確認訂金入帳」；作品要等「確認售出」才會變成已售完。
     </div>
 
-    <AdminActionFeedback
+    <ActionFeedback
       :feedback="feedback"
       :on-dismiss="clearFeedback"
     />

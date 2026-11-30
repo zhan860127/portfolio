@@ -5,7 +5,12 @@ definePageMeta({ layout: 'immersive' })
 
 const route = useRoute()
 const router = useRouter()
-const toast = useToast()
+/**
+ * 全螢幕瀏覽器沒有一般版面可以放訊息，所以狀態列交給 viewer 畫在頂部。
+ * 大部分動作其實看得到結果（愛心會填滿、狀態標籤會改），這裡只留
+ * 真正需要說明的事：錯誤、候補順位、未登入時追蹤只存在這個瀏覽器。
+ */
+const { feedback, succeed, fail, inform, clear: clearFeedback } = useActionFeedback()
 const marketStore = useMarketStore()
 const { loggedIn } = useUserSession()
 const loginLink = useLoginLink()
@@ -59,7 +64,7 @@ onMounted(async () => {
 
   if (synced > 0) {
     await marketStore.refreshStatuses(marketId.value)
-    toast.add({ title: `已將 ${synced} 件追蹤的作品同步到你的帳號`, color: 'success' })
+    succeed(`已將 ${synced} 件追蹤的作品同步到你的帳號`)
   }
 })
 
@@ -80,7 +85,7 @@ function requireLogin(): boolean {
     return true
   }
 
-  toast.add({ title: '請先登入才能繼續', description: '登入後會回到這一件作品', color: 'warning' })
+  inform('請先登入才能繼續', '登入後會回到這一件作品')
   navigateTo(loginLink.value, { external: true })
 
   return false
@@ -90,15 +95,17 @@ async function onFollow(productId: string) {
   try {
     const result = await marketStore.toggleFollow(productId, loggedIn.value)
 
-    toast.add({
-      title: result.following ? '已加入追蹤' : '已取消追蹤',
-      description: result.guest && result.following
-        ? '目前存在這個瀏覽器，登入後會自動同步到你的帳號'
-        : undefined,
-      color: result.following ? 'success' : 'neutral'
-    })
+    /*
+     * 追蹤與否看愛心就知道了，不必再用文字說一次。
+     * 只有「未登入時追蹤只存在這個瀏覽器」這件事看不出來，才需要講。
+     */
+    if (result.guest && result.following) {
+      inform('已加入追蹤', '目前存在這個瀏覽器，登入後會自動同步到你的帳號')
+    } else {
+      clearFeedback()
+    }
   } catch {
-    toast.add({ title: marketStore.error ?? '操作失敗', color: 'error' })
+    fail(marketStore.error ?? '操作失敗')
   }
 }
 
@@ -124,11 +131,7 @@ async function confirmOrder() {
   } catch {
     // 搶輸的情況 store 已經把商品狀態改成保留中，這裡只要說明原因
     confirmProductId.value = null
-    toast.add({
-      title: marketStore.error ?? '下單失敗',
-      description: '可以改為加入候補排隊，有機會在釋出時收到通知',
-      color: 'error'
-    })
+    fail(marketStore.error ?? '下單失敗', '可以改為加入候補排隊，有機會在釋出時收到通知')
   } finally {
     placing.value = false
   }
@@ -142,13 +145,9 @@ async function onWaitlist(productId: string) {
   try {
     const entry = await marketStore.joinWaitlist(productId)
 
-    toast.add({
-      title: '已加入候補名單',
-      description: entry.position ? `目前是第 ${entry.position} 順位` : undefined,
-      color: 'success'
-    })
+    succeed('已加入候補名單', entry.position ? `目前是第 ${entry.position} 順位` : undefined)
   } catch {
-    toast.add({ title: marketStore.error ?? '加入候補失敗', color: 'error' })
+    fail(marketStore.error ?? '加入候補失敗')
   }
 }
 
@@ -202,6 +201,8 @@ function goBack() {
       :categories="marketStore.categories"
       :active-category="activeCategory"
       :uncategorized-count="marketStore.uncategorizedCount"
+      :feedback="feedback"
+      :on-dismiss-feedback="clearFeedback"
       @back="goBack"
       @follow="onFollow"
       @order="onOrder"

@@ -3,7 +3,16 @@
 const appConfig = useAppConfig()
 const bank = computed(() => appConfig.market?.bank)
 
-const toast = useToast()
+/**
+ * 複製的結果直接寫在按鈕上，不另外跳通知。
+ * 這種一次性的小動作，回饋長在按下去的那顆按鈕上最直覺。
+ */
+const copied = ref(false)
+const copyError = ref(false)
+
+let copiedTimer: ReturnType<typeof setTimeout> | undefined
+
+onScopeDispose(() => clearTimeout(copiedTimer))
 
 async function copyAccount() {
   if (!bank.value?.accountNumber) {
@@ -12,9 +21,13 @@ async function copyAccount() {
 
   try {
     await navigator.clipboard.writeText(bank.value.accountNumber)
-    toast.add({ title: '已複製帳號', color: 'success' })
+    copied.value = true
+    clearTimeout(copiedTimer)
+    copiedTimer = setTimeout(() => (copied.value = false), 2500)
   } catch {
-    toast.add({ title: '複製失敗，請手動選取帳號', color: 'warning' })
+    copyError.value = true
+    clearTimeout(copiedTimer)
+    copiedTimer = setTimeout(() => (copyError.value = false), 4000)
   }
 }
 </script>
@@ -52,16 +65,30 @@ async function copyAccount() {
           {{ bank.accountNumber || '尚未設定' }}
           <UButton
             v-if="bank.accountNumber"
-            icon="i-lucide-copy"
-            color="neutral"
+            :icon="copied ? 'i-lucide-check' : 'i-lucide-copy'"
+            :color="copied ? 'primary' : 'neutral'"
             variant="ghost"
             size="xs"
-            aria-label="複製帳號"
+            :aria-label="copied ? '已複製帳號' : '複製帳號'"
             @click="copyAccount"
           />
         </dd>
       </div>
     </dl>
+    <p
+      v-if="copied"
+      class="text-xs text-primary-700 dark:text-primary-400"
+      aria-live="polite"
+    >
+      已複製帳號
+    </p>
+    <p
+      v-else-if="copyError"
+      class="text-xs text-amber-600"
+      aria-live="polite"
+    >
+      複製失敗，請手動選取帳號
+    </p>
     <p
       v-if="bank.note"
       class="pt-1 text-xs leading-relaxed text-neutral-500"

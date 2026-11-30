@@ -173,7 +173,7 @@ async function togglePublish(market: AdminMarket) {
       </div>
     </header>
 
-    <AdminActionFeedback
+    <ActionFeedback
       :feedback="feedback"
       :on-dismiss="clearFeedback"
     />

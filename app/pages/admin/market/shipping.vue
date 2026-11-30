@@ -134,7 +134,7 @@ function formatTime(value: string) {
       </div>
     </header>
 
-    <AdminActionFeedback
+    <ActionFeedback
       :feedback="feedback"
       :on-dismiss="clearFeedback"
     />

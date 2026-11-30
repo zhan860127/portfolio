@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { MarketProduct, MarketSummary } from '~/stores/market'
+import type { ActionFeedback } from '~/composables/useActionFeedback'
 
 /**
  * 全螢幕商品瀏覽器（需求 4、5）。
@@ -15,6 +16,12 @@ const props = defineProps<{
   categories?: Array<{ id: string, name: string, slug: string, productCount: number }>
   activeCategory?: string | null
   uncategorizedCount?: number
+  /**
+   * 動作結果。全螢幕版面沒有一般的內容流可以放訊息，
+   * 所以由這裡畫在頂部標題底下 —— 仍然在版面裡，不是浮在上面。
+   */
+  feedback?: ActionFeedback | null
+  onDismissFeedback?: () => void
 }>()
 
 const emit = defineEmits<{
@@ -483,6 +490,13 @@ function onPrimaryAction() {
           />
         </div>
       </div>
+
+      <ActionFeedback
+        v-if="props.feedback"
+        class="mt-2 !mb-0"
+        :feedback="props.feedback"
+        :on-dismiss="props.onDismissFeedback"
+      />
     </header>
 
     <!--

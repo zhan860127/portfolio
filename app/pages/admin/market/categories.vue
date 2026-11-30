@@ -152,7 +152,7 @@ async function remove(category: AdminCategory) {
       </UButton>
     </header>
 
-    <AdminActionFeedback
+    <ActionFeedback
       :feedback="feedback"
       :on-dismiss="clearFeedback"
     />

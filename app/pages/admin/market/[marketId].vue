@@ -373,7 +373,7 @@ const statusTone: Record<string, string> = {
       </UButton>
     </header>
 
-    <AdminActionFeedback
+    <ActionFeedback
       :feedback="feedback"
       :on-dismiss="clearFeedback"
     />

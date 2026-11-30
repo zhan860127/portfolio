@@ -8,7 +8,8 @@ import type { ShippableOrder } from '~/stores/market'
  * 刻意不經過聊天室或 email —— 訊息會被漏接，而寄貨資訊漏接的代價是包裹寄錯人。
  */
 const marketStore = useMarketStore()
-const toast = useToast()
+/** 不用彈出式通知：結果寫在表單上方的狀態列（見 useActionFeedback） */
+const { feedback, succeed, fail, clear: clearFeedback } = useActionFeedback()
 
 const overview = computed(() => marketStore.shipping)
 const current = computed(() => overview.value?.current ?? null)
@@ -129,11 +130,7 @@ async function submit() {
     })
 
     editing.value = false
-    toast.add({
-      title: '寄貨單已送出',
-      description: '我們會依這張單安排出貨，取貨時以貨到付款支付尾款',
-      color: 'success'
-    })
+    succeed('寄貨單已送出', '我們會依這張單安排出貨，取貨時以貨到付款支付尾款')
   } catch {
     formError.value = marketStore.error ?? '送出失敗，請稍後再試'
   } finally {
@@ -151,9 +148,9 @@ async function cancelRequest() {
   try {
     await marketStore.cancelShipping(existing.id)
     editing.value = false
-    toast.add({ title: '已取消寄貨單', description: '這些作品可以重新併進新的一張', color: 'neutral' })
+    succeed('已取消寄貨單', '這些作品可以重新併進新的一張')
   } catch {
-    toast.add({ title: marketStore.error ?? '取消失敗', color: 'error' })
+    fail(marketStore.error ?? '取消失敗')
   }
 }
 
@@ -169,6 +166,11 @@ function formatTime(value: string) {
 
 <template>
   <div class="space-y-6">
+    <ActionFeedback
+      :feedback="feedback"
+      :on-dismiss="clearFeedback"
+    />
+
     <p class="rounded-lg bg-neutral-50 px-4 py-3 text-xs leading-relaxed text-neutral-500 dark:bg-neutral-900">
       訂金確認之後就可以填寄貨單。同一張單可以合併多件作品，
       <span class="text-neutral-700 dark:text-neutral-300">運費固定 {{ money(shippingFee) }}</span>，

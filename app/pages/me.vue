@@ -13,7 +13,8 @@ import type { MarketOrder } from '~/stores/market'
 const marketStore = useMarketStore()
 const { loggedIn } = useUserSession()
 const loginLink = useLoginLink()
-const toast = useToast()
+/** 不用彈出式通知：結果寫在版面裡的狀態列（見 useActionFeedback） */
+const { feedback, succeed, fail, clear: clearFeedback } = useActionFeedback()
 
 useSeoMeta({ title: '我的市集', robots: 'noindex' })
 
@@ -108,11 +109,7 @@ async function submitPayment() {
     })
 
     paymentOrderId.value = null
-    toast.add({
-      title: '已收到你的匯款資料',
-      description: '我們核對銀行入帳後會更新訂單狀態',
-      color: 'success'
-    })
+    succeed('已收到你的匯款資料', '我們核對銀行入帳後會更新訂單狀態')
   } catch (error) {
     formError.value = (error as { data?: { statusMessage?: string } })?.data?.statusMessage
       ?? '送出失敗，請稍後再試'
@@ -124,9 +121,9 @@ async function submitPayment() {
 async function cancelWaitlist(entryId: string) {
   try {
     await marketStore.cancelWaitlist(entryId)
-    toast.add({ title: '已取消候補', color: 'neutral' })
+    succeed('已取消候補')
   } catch {
-    toast.add({ title: marketStore.error ?? '取消失敗', color: 'error' })
+    fail(marketStore.error ?? '取消失敗')
   }
 }
 
@@ -149,6 +146,11 @@ const productStatusTone: Record<string, string> = {
     <p class="mb-8 text-sm text-neutral-500">
       訂購、追蹤與候補分開管理，一眼就能分辨哪些作品真的屬於你。
     </p>
+
+    <ActionFeedback
+      :feedback="feedback"
+      :on-dismiss="clearFeedback"
+    />
 
     <div
       v-if="!loggedIn"
