@@ -31,7 +31,9 @@ interface AdminShippingRequest {
   itemCount: number
 }
 
-const toast = useToast()
+// 不用彈出式通知：結果寫在版面裡的狀態列（見 useActionFeedback）
+const { feedback, succeed, fail, inform, clear: clearFeedback } = useActionFeedback()
+const { isArmed, confirmStep } = useTwoStepConfirm()
 const statusFilter = ref('pending')
 
 const { data: requests, refresh, status } = await useFetch<AdminShippingRequest[]>(
@@ -48,7 +50,9 @@ const STATUS_OPTIONS = [
 const pendingAction = ref<string | null>(null)
 
 async function transition(request: AdminShippingRequest, action: 'mark_shipped' | 'cancel') {
-  if (action === 'cancel' && !confirm('取消這張寄貨單？裡面的訂單會放回去，客人可以重新併單。')) {
+  if (action === 'cancel' && !confirmStep(`cancel:${request.id}`)) {
+    inform('再按一次「取消」確認', '裡面的訂單會放回去，客人可以重新併單。')
+
     return
   }
 
@@ -61,15 +65,9 @@ async function transition(request: AdminShippingRequest, action: 'mark_shipped' 
     })
 
     await refresh()
-    toast.add({
-      title: action === 'mark_shipped' ? '已標記為寄出' : '已取消寄貨單',
-      color: action === 'mark_shipped' ? 'success' : 'neutral'
-    })
+    succeed(action === 'mark_shipped' ? '已標記為寄出' : '已取消寄貨單', request.recipientName)
   } catch (error) {
-    toast.add({
-      title: (error as { data?: { statusMessage?: string } })?.data?.statusMessage ?? '操作失敗',
-      color: 'error'
-    })
+    fail((error as { data?: { statusMessage?: string } })?.data?.statusMessage ?? '操作失敗')
   } finally {
     pendingAction.value = null
   }
@@ -89,9 +87,9 @@ function shippingText(request: AdminShippingRequest) {
 async function copyShipping(request: AdminShippingRequest) {
   try {
     await navigator.clipboard.writeText(shippingText(request))
-    toast.add({ title: '已複製收件資訊', color: 'success' })
+    succeed('已複製收件資訊', request.recipientName + '．' + request.storeName)
   } catch {
-    toast.add({ title: '複製失敗，請手動選取', color: 'error' })
+    fail('複製失敗，請手動選取')
   }
 }
 
@@ -135,6 +133,11 @@ function formatTime(value: string) {
         </UButton>
       </div>
     </header>
+
+    <AdminActionFeedback
+      :feedback="feedback"
+      :on-dismiss="clearFeedback"
+    />
 
     <div class="mb-6 flex gap-2">
       <button
@@ -289,11 +292,11 @@ function formatTime(value: string) {
             <UButton
               size="sm"
               color="error"
-              variant="ghost"
+              :variant="isArmed(`cancel:${request.id}`) ? 'solid' : 'ghost'"
               :loading="pendingAction === request.id"
               @click="transition(request, 'cancel')"
             >
-              取消
+              {{ isArmed(`cancel:${request.id}`) ? '再按一次確認' : '取消' }}
             </UButton>
           </template>
           <p

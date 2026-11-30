@@ -43,7 +43,9 @@ interface WaitlistRow {
 }
 
 const route = useRoute()
-const toast = useToast()
+// 不用彈出式通知：結果寫在版面裡的狀態列（見 useActionFeedback）
+const { feedback, succeed, fail, inform, clear: clearFeedback } = useActionFeedback()
+const { isArmed, confirmStep } = useTwoStepConfirm()
 const marketId = computed(() => String(route.params.marketId))
 
 const { data, refresh } = await useFetch<{
@@ -201,12 +203,9 @@ async function assignCategory() {
 
     await refresh()
     selectedIds.value = []
-    toast.add({ title: `已指定 ${result.updated} 件作品的分類`, color: 'success' })
+    succeed(`已指定 ${result.updated} 件作品的分類`)
   } catch (error) {
-    toast.add({
-      title: (error as { data?: { statusMessage?: string } })?.data?.statusMessage ?? '指定失敗',
-      color: 'error'
-    })
+    fail((error as { data?: { statusMessage?: string } })?.data?.statusMessage ?? '指定失敗')
   } finally {
     batching.value = false
   }
@@ -248,7 +247,7 @@ async function save() {
 
     close()
     await refresh()
-    toast.add({ title: '已儲存', color: 'success' })
+    succeed('已儲存', form.name)
   } catch (error) {
     formError.value = (error as { data?: { statusMessage?: string } })?.data?.statusMessage ?? '儲存失敗'
   } finally {
@@ -257,19 +256,18 @@ async function save() {
 }
 
 async function removeProduct(product: AdminProduct) {
-  if (!window.confirm(`確定要刪除「${product.name}」嗎？此操作無法復原。`)) {
+  if (!confirmStep(`delete:${product.id}`)) {
+    inform(`再按一次刪除鍵確認：「${product.name}」`, '此操作無法復原。')
+
     return
   }
 
   try {
     await $fetch(`/api/admin/market/products/${product.id}`, { method: 'DELETE' })
     await refresh()
-    toast.add({ title: '已刪除', color: 'success' })
+    succeed(`已刪除「${product.name}」`)
   } catch (error) {
-    toast.add({
-      title: (error as { data?: { statusMessage?: string } })?.data?.statusMessage ?? '刪除失敗',
-      color: 'error'
-    })
+    fail((error as { data?: { statusMessage?: string } })?.data?.statusMessage ?? '刪除失敗')
   }
 }
 
@@ -315,21 +313,17 @@ async function notifyWaitlist() {
       }
     )
 
-    toast.add({
-      title: `已通知 ${result.notified} 位候補者`,
-      description: result.windowExpiresAt
+    succeed(
+      `已通知 ${result.notified} 位候補者`,
+      result.windowExpiresAt
         ? `優先購買至 ${new Date(result.windowExpiresAt).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei' })}`
-        : undefined,
-      color: 'success'
-    })
+        : undefined
+    )
 
     await openWaitlist(waitlistProduct.value)
     await refresh()
   } catch (error) {
-    toast.add({
-      title: (error as { data?: { statusMessage?: string } })?.data?.statusMessage ?? '通知失敗',
-      color: 'error'
-    })
+    fail((error as { data?: { statusMessage?: string } })?.data?.statusMessage ?? '通知失敗')
   }
 }
 
@@ -343,7 +337,7 @@ async function cancelEntry(entryId: string) {
 
     await refresh()
   } catch {
-    toast.add({ title: '取消失敗', color: 'error' })
+    fail('取消失敗')
   }
 }
 
@@ -378,6 +372,11 @@ const statusTone: Record<string, string> = {
         新增作品
       </UButton>
     </header>
+
+    <AdminActionFeedback
+      :feedback="feedback"
+      :on-dismiss="clearFeedback"
+    />
 
     <p
       v-if="!data || data.products.length === 0"
@@ -504,12 +503,12 @@ const statusTone: Record<string, string> = {
           <UButton
             size="sm"
             color="error"
-            variant="ghost"
+            :variant="isArmed(`delete:${product.id}`) ? 'solid' : 'ghost'"
             :disabled="Boolean(product.activeOrderId)"
             :title="product.activeOrderId ? '已有訂單，無法刪除' : undefined"
             @click="removeProduct(product)"
           >
-            刪除
+            {{ isArmed(`delete:${product.id}`) ? '再按一次確認' : '刪除' }}
           </UButton>
         </div>
       </li>

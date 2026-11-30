@@ -147,11 +147,27 @@ describe('批次動作', () => {
   })
 })
 
-describe('按完動作不整頁重抓', () => {
-  it('只更新那一列，訂單列表不會再打一次 API', async () => {
-    // 測試環境沒有 window.confirm，直接塞一個
-    vi.stubGlobal('confirm', () => true)
+/**
+ * 不可逆的動作改成兩段式確認（取代 window.confirm）：
+ * 第一次點擊只是把按鈕切成「再按一次確認」，不會送出任何請求。
+ */
+describe('兩段式確認', () => {
+  it('第一次點擊不送出，只把按鈕切成待確認', async () => {
+    const wrapper = await mountPage()
+    const sold = wrapper.findAll('button').find(button => button.text() === '確認售出')
 
+    await sold!.trigger('click')
+    await wrapper.vm.$nextTick()
+
+    expect(transitionBody).toBeNull()
+    expect(wrapper.text()).toContain('再按一次確認')
+    // 提示寫在版面裡，不是彈出式通知
+    expect(wrapper.text()).toContain('已售完')
+  })
+})
+
+describe('按完動作不整頁重抓', () => {
+  it('第二次點擊才送出，而且只更新那一列', async () => {
     const wrapper = await mountPage()
     const callsAfterMount = listCalls
 
@@ -159,7 +175,16 @@ describe('按完動作不整頁重抓', () => {
 
     expect(sold).toBeTruthy()
 
+    // 第一次：進入待確認
     await sold!.trigger('click')
+    await wrapper.vm.$nextTick()
+
+    expect(transitionBody).toBeNull()
+
+    // 第二次：真的送出
+    const armed = wrapper.findAll('button').find(button => button.text() === '再按一次確認')
+
+    await armed!.trigger('click')
     await vi.waitFor(() => expect(transitionBody).not.toBeNull())
     await wrapper.vm.$nextTick()
 
@@ -167,7 +192,5 @@ describe('按完動作不整頁重抓', () => {
     // 關鍵：清單端點沒有被重打
     expect(listCalls).toBe(callsAfterMount)
     expect(wrapper.text()).toContain('已完成')
-
-    vi.unstubAllGlobals()
   })
 })

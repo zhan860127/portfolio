@@ -18,7 +18,9 @@ interface AdminCategory {
   productCount: number
 }
 
-const toast = useToast()
+// 不用彈出式通知：結果寫在版面裡的狀態列（見 useActionFeedback）
+const { feedback, succeed, fail, inform, clear: clearFeedback } = useActionFeedback()
+const { isArmed, confirmStep } = useTwoStepConfirm()
 
 const { data, refresh, status } = await useFetch<{
   categories: AdminCategory[]
@@ -80,10 +82,10 @@ async function save() {
   try {
     if (form.id) {
       await $fetch(`/api/admin/market/categories/${form.id}`, { method: 'PATCH', body })
-      toast.add({ title: '分類已更新', color: 'success' })
+      succeed('分類已更新')
     } else {
       await $fetch('/api/admin/market/categories', { method: 'POST', body })
-      toast.add({ title: `已新增分類「${body.name}」`, color: 'success' })
+      succeed(`已新增分類「${body.name}」`)
     }
 
     await refresh()
@@ -101,7 +103,9 @@ async function remove(category: AdminCategory) {
     ? `刪除「${category.name}」？底下 ${category.productCount} 件作品不會被刪除，但會變成未分類。`
     : `刪除「${category.name}」？`
 
-  if (!confirm(warning)) {
+  if (!confirmStep(`delete:${category.id}`)) {
+    inform('再按一次刪除鍵確認', warning)
+
     return
   }
 
@@ -117,18 +121,12 @@ async function remove(category: AdminCategory) {
       resetForm()
     }
 
-    toast.add({
-      title: '分類已刪除',
-      description: result.uncategorizedNow > 0
-        ? `${result.uncategorizedNow} 件作品回到未分類`
-        : undefined,
-      color: 'neutral'
-    })
+    succeed(
+      `已刪除分類「${category.name}」`,
+      result.uncategorizedNow > 0 ? `${result.uncategorizedNow} 件作品回到未分類` : undefined
+    )
   } catch (error) {
-    toast.add({
-      title: (error as { data?: { statusMessage?: string } })?.data?.statusMessage ?? '刪除失敗',
-      color: 'error'
-    })
+    fail((error as { data?: { statusMessage?: string } })?.data?.statusMessage ?? '刪除失敗')
   }
 }
 </script>
@@ -153,6 +151,11 @@ async function remove(category: AdminCategory) {
         回後台
       </UButton>
     </header>
+
+    <AdminActionFeedback
+      :feedback="feedback"
+      :on-dismiss="clearFeedback"
+    />
 
     <div class="grid gap-8 lg:grid-cols-5">
       <!-- 清單 -->
@@ -204,9 +207,9 @@ async function remove(category: AdminCategory) {
             <UButton
               size="xs"
               color="error"
-              variant="ghost"
-              icon="i-lucide-trash-2"
-              aria-label="刪除"
+              :variant="isArmed(`delete:${category.id}`) ? 'solid' : 'ghost'"
+              :icon="isArmed(`delete:${category.id}`) ? 'i-lucide-check' : 'i-lucide-trash-2'"
+              :aria-label="isArmed(`delete:${category.id}`) ? '再按一次確認刪除' : '刪除'"
               @click="remove(category)"
             />
           </div>

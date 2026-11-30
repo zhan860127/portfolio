@@ -36,7 +36,15 @@ interface AdminOrder {
   } | null
 }
 
-const toast = useToast()
+/**
+ * 不用彈出式通知：結果直接寫在版面裡的狀態列。
+ * 成功的事多半看得到（那一列的狀態當場就改了），這裡主要承接
+ * 錯誤、批次統計，以及「釋放後直接保留給候補」這種看不見的副作用。
+ */
+const { feedback, succeed, fail, inform, clear: clearFeedback } = useActionFeedback()
+
+/** 取代 window.confirm：第一次點擊切成「再按一次」，不跳對話框 */
+const { isArmed, confirmStep, disarm } = useTwoStepConfirm()
 
 /**
  * reka-ui 的 SelectItem 不接受空字串當 value（會直接丟錯），
@@ -149,7 +157,9 @@ async function transition(order: AdminOrder, actionName: string): Promise<Transi
 }
 
 async function runAction(order: AdminOrder, action: { action: string, label: string, confirm?: string }) {
-  if (action.confirm && !window.confirm(action.confirm)) {
+  if (action.confirm && !confirmStep(`${order.id}:${action.action}`)) {
+    inform('再按一次「' + action.label + '」確認', action.confirm)
+
     return
   }
 
@@ -163,16 +173,12 @@ async function runAction(order: AdminOrder, action: { action: string, label: str
       await refresh()
     }
 
-    toast.add({
-      title: `已更新為「${result.statusLabel}」`,
-      description: describeTransition(result),
-      color: 'success'
-    })
+    succeed(`已更新為「${result.statusLabel}」`, describeTransition(result))
   } catch (error) {
-    toast.add({
-      title: (error as { data?: { statusMessage?: string } })?.data?.statusMessage ?? '操作失敗',
-      color: 'error'
-    })
+    fail(
+      (error as { data?: { statusMessage?: string } })?.data?.statusMessage ?? '操作失敗',
+      `${order.productName}（訂單 ${order.id.slice(0, 8).toUpperCase()}）`
+    )
   } finally {
     busy.value = null
   }
@@ -225,12 +231,20 @@ function toggleAll() {
   const visible = (orders.value ?? []).map(order => order.id)
 
   selectedIds.value = selectedIds.value.length === visible.length ? [] : visible
+  // 選取範圍變了，先前那顆「再按一次」就不該還算數
+  disarm()
 }
 
 async function runBatch(batch: typeof BATCH_ACTIONS[number]) {
   const picked = [...selectedOrders.value]
 
-  if (picked.length === 0 || (batch.confirm && !window.confirm(`${batch.confirm}（共 ${picked.length} 筆）`))) {
+  if (picked.length === 0) {
+    return
+  }
+
+  if (batch.confirm && !confirmStep(`batch:${batch.action}`)) {
+    inform(`再按一次「${batch.label}」確認（共 ${picked.length} 筆）`, batch.confirm)
+
     return
   }
 
@@ -263,11 +277,13 @@ async function runBatch(batch: typeof BATCH_ACTIONS[number]) {
 
     selectedIds.value = failed.length > 0 ? selectedIds.value : []
 
-    toast.add({
-      title: `${picked.length - failed.length} / ${picked.length} 筆已更新`,
-      description: failed.length > 0 ? failed.slice(0, 3).join('；') : undefined,
-      color: failed.length > 0 ? 'warning' : 'success'
-    })
+    const done = picked.length - failed.length
+
+    if (failed.length > 0) {
+      fail(`${done} / ${picked.length} 筆已更新，${failed.length} 筆失敗`, failed.slice(0, 3).join('；'))
+    } else {
+      succeed(`${done} 筆已更新`)
+    }
   } finally {
     batching.value = false
     batchProgress.value = ''
@@ -318,6 +334,11 @@ const statusTone: Record<string, string> = {
       請先在銀行確認實際入帳，再按「確認訂金入帳」；作品要等「確認售出」才會變成已售完。
     </div>
 
+    <AdminActionFeedback
+      :feedback="feedback"
+      :on-dismiss="clearFeedback"
+    />
+
     <p
       v-if="status === 'pending'"
       class="py-20 text-center text-sm text-neutral-500"
@@ -362,7 +383,7 @@ const statusTone: Record<string, string> = {
           :loading="batching"
           @click="runBatch(batch)"
         >
-          {{ batch.label }}
+          {{ isArmed(`batch:${batch.action}`) ? '再按一次確認' : batch.label }}
         </UButton>
 
         <span
@@ -511,11 +532,13 @@ const statusTone: Record<string, string> = {
             :key="action.action"
             size="sm"
             :color="action.color"
-            :variant="action.color === 'primary' ? 'solid' : 'outline'"
+            :variant="isArmed(`${order.id}:${action.action}`)
+              ? 'solid'
+              : (action.color === 'primary' ? 'solid' : 'outline')"
             :loading="busy === order.id"
             @click="runAction(order, action)"
           >
-            {{ action.label }}
+            {{ isArmed(`${order.id}:${action.action}`) ? '再按一次確認' : action.label }}
           </UButton>
           <UButton
             size="sm"

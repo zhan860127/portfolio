@@ -20,7 +20,8 @@ interface AdminMarket {
   stats: { available: number, reserved: number, sold: number }
 }
 
-const toast = useToast()
+// 不用彈出式通知：結果寫在版面裡的狀態列（見 useActionFeedback）
+const { feedback, succeed, fail, clear: clearFeedback } = useActionFeedback()
 const { data: markets, refresh } = await useFetch<AdminMarket[]>('/api/admin/market/markets')
 
 const editing = ref<AdminMarket | null>(null)
@@ -105,7 +106,7 @@ async function save() {
 
     close()
     await refresh()
-    toast.add({ title: '已儲存', color: 'success' })
+    succeed('已儲存')
   } catch (error) {
     formError.value = (error as { data?: { statusMessage?: string } })?.data?.statusMessage ?? '儲存失敗'
   } finally {
@@ -120,12 +121,9 @@ async function togglePublish(market: AdminMarket) {
   try {
     await $fetch(`/api/admin/market/markets/${market.id}`, { method: 'PATCH', body: { status: next } })
     await refresh()
-    toast.add({ title: next === 'draft' ? '已下架' : '已上架', color: 'success' })
+    succeed(next === 'draft' ? '已下架' : '已上架', market.title)
   } catch (error) {
-    toast.add({
-      title: (error as { data?: { statusMessage?: string } })?.data?.statusMessage ?? '操作失敗',
-      color: 'error'
-    })
+    fail((error as { data?: { statusMessage?: string } })?.data?.statusMessage ?? '操作失敗')
   }
 }
 </script>
@@ -174,6 +172,11 @@ async function togglePublish(market: AdminMarket) {
         </UButton>
       </div>
     </header>
+
+    <AdminActionFeedback
+      :feedback="feedback"
+      :on-dismiss="clearFeedback"
+    />
 
     <p
       v-if="!markets || markets.length === 0"
