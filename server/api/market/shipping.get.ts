@@ -1,5 +1,8 @@
 import { desc, eq } from 'drizzle-orm'
 import { marketOrders, markets, shippingRequests } from '../../database/schema'
+// Nitro 的自動匯入沒有把這個模組的輸出帶進正式 build（本機 dev 正常，
+// 線上是 ReferenceError: ... is not defined）。明確匯入，不依賴自動匯入。
+import { SHIPPABLE_ORDER_STATUSES, SHIPPING_FEE_CENTS, toApiShippingRequest } from '../../utils/shipping'
 
 const MAX_HISTORY = 20
 

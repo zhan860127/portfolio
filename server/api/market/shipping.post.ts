@@ -1,5 +1,8 @@
 import { and, eq, inArray, isNull, notInArray } from 'drizzle-orm'
 import { marketOrders, shippingRequests } from '../../database/schema'
+// Nitro 的自動匯入沒有把這個模組的輸出帶進正式 build（本機 dev 正常，
+// 線上是 ReferenceError: ... is not defined）。明確匯入，不依賴自動匯入。
+import { SHIPPABLE_ORDER_STATUSES, normalizeRecipient, summarizeShipment, toApiShippingRequest } from '../../utils/shipping'
 
 /** 一個包裹塞 20 件已經很多了；更多筆請分成兩張單。 */
 const MAX_ITEMS = 20
