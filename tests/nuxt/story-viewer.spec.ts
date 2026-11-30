@@ -357,3 +357,25 @@ describe('鍵盤操作（需求 14）', () => {
     expect(progressOf(wrapper)).toBe('1 / 1')
   })
 })
+
+/**
+ * 全螢幕瀏覽器沒有站台導覽列，進來之後只有「返回」一條路。
+ * 這兩個入口是為了讓客人不會被困在市集裡。
+ */
+describe('全螢幕瀏覽器的站台入口', () => {
+  it('頂部有回首頁與我的訂單兩個連結', async () => {
+    const wrapper = await mountViewer([makeProduct()])
+    const hrefs = wrapper.findAll('a').map(anchor => anchor.attributes('href'))
+
+    expect(hrefs).toContain('/')
+    expect(hrefs).toContain('/me')
+  })
+
+  it('返回鍵仍然是送出事件、不是硬連結', async () => {
+    const wrapper = await mountViewer([makeProduct()])
+    const back = wrapper.find('[aria-label="返回活動頁"]')
+
+    expect(back.exists()).toBe(true)
+    expect(back.attributes('href')).toBeUndefined()
+  })
+})

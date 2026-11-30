@@ -454,13 +454,34 @@ function onPrimaryAction() {
           aria-label="返回活動頁"
           @click="emit('back')"
         />
-        <div class="min-w-0 text-center">
+        <div class="min-w-0 flex-1 text-center">
           <p class="truncate text-sm text-neutral-700">
             {{ props.market.title }}
           </p>
         </div>
-        <!-- 佔位，讓標題維持置中 -->
-        <span class="size-8 shrink-0" />
+
+        <!--
+          全螢幕瀏覽器沒有站台導覽列，進來之後只有「返回」一條路。
+          這裡補上回首頁與我的訂單，免得客人被困在市集裡。
+        -->
+        <div class="flex shrink-0 items-center">
+          <UButton
+            to="/"
+            icon="i-lucide-house"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            aria-label="回首頁"
+          />
+          <UButton
+            to="/me"
+            icon="i-lucide-receipt"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            aria-label="我的訂單"
+          />
+        </div>
       </div>
     </header>
 

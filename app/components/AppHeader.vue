@@ -1,19 +1,17 @@
 <script setup lang="ts">
-import { useCartStore } from '~/stores/cart'
-
-const cartStore = useCartStore()
 const { loggedIn, user, clear } = useUserSession()
 const loginLink = useLoginLink()
 
+/**
+ * 導覽列只留真正會用到的入口。
+ *
+ * Products 與 My Orders 是範本留下的舊購物車流程，市集不走那條；
+ * 購物車圖示同理。深淺色切換也拿掉了 —— app.vue 固定 light mode，
+ * 那顆按鈕按了不會有任何反應。
+ */
 const navItems = [
   { label: 'Home', to: '/' },
-  // { label: 'About', to: '/about' },
-  // { label: 'Projects', to: '/projects' },
-  // { label: 'Speaking', to: '/speaking' },
-  // { label: 'Blog', to: '/blog' },
-  { label: '市集', to: '/market' },
-  { label: 'Products', to: '/products' },
-  { label: 'My Orders', to: '/orders' }
+  { label: '市集', to: '/market' }
 ]
 
 // 後台入口只是顯示與否，真正的授權在伺服器端的 requireAdminUser
@@ -37,29 +35,6 @@ const isAdmin = computed(() => user.value?.role === 'admin')
         >
           {{ item.label }}
         </NuxtLink>
-
-        <NuxtLink
-          v-if="loggedIn"
-          to="/cart"
-          class="relative px-3 py-2 rounded-md text-sm font-medium transition-colors hover:bg-gray-100 dark:hover:bg-gray-800"
-          active-class="bg-gray-100 dark:bg-gray-800"
-        >
-          <UIcon
-            name="i-heroicons-shopping-cart"
-            class="w-5 h-5"
-          />
-          <!-- 數量改由 localStorage 還原，SSR 階段取不到；不包 ClientOnly 會 hydration mismatch -->
-          <ClientOnly>
-            <span
-              v-if="cartStore.itemCount > 0"
-              class="absolute -top-1 -right-1 bg-primary-500 text-white text-xs rounded-full h-4 w-4 flex items-center justify-center"
-            >
-              {{ cartStore.itemCount }}
-            </span>
-          </ClientOnly>
-        </NuxtLink>
-
-        <ColorModeButton />
 
         <div
           v-if="loggedIn"
