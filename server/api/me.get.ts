@@ -1,3 +1,6 @@
+import { eq } from 'drizzle-orm'
+import { users } from '../database/schema'
+
 /**
  * 目前登入者的權威資料（主要是 role）。
  * session 裡的 role 只是舊 cookie 的快取，舊 session 可能根本沒這個欄位，
@@ -10,7 +13,24 @@ export default defineEventHandler(async (event) => {
     return { loggedIn: false, user: null }
   }
 
-  const user = await requireDbUser(event)
+  const email = (session.user as { email?: string }).email
+
+  /*
+   * 這支每次載入頁面都會被打，所以先用「讀取」試一次。
+   *
+   * requireDbUser 走的是 upsert —— 只為了讀一個 role 就寫一次資料庫，
+   * 而這個專案的 function 與資料庫跨洲，一次往返就是幾百毫秒，
+   * 寫入又比讀取貴。真的查不到人（例如第一次登入）才退回 upsert 補上。
+   */
+  const [existing] = email
+    ? await useDb()
+        .select()
+        .from(users)
+        .where(eq(users.email, email.trim().toLowerCase()))
+        .limit(1)
+    : []
+
+  const user = existing ?? await requireDbUser(event)
 
   return {
     loggedIn: true,

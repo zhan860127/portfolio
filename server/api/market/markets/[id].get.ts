@@ -15,31 +15,36 @@ export default defineEventHandler(async (event) => {
   const db = useDb()
   const now = new Date()
 
-  const [market] = await db
-    .select()
-    .from(markets)
-    .where(eq(markets.id, marketId))
-    .limit(1)
+  /*
+   * 三個查詢彼此沒有相依（商品與分類都只需要路由上的 marketId），
+   * 序列跑等於把三段跨太平洋的延遲相加。活動不存在時會白跑兩個查詢，
+   * 但 404 是罕見情況，不值得為它把常見路徑拖慢。
+   */
+  const [[market], products, categories] = await Promise.all([
+    db
+      .select()
+      .from(markets)
+      .where(eq(markets.id, marketId))
+      .limit(1),
+    db
+      .select()
+      .from(marketProducts)
+      .where(eq(marketProducts.marketId, marketId))
+      .orderBy(asc(marketProducts.sortOrder), asc(marketProducts.createdAt)),
+    db
+      .select()
+      .from(marketCategories)
+      .orderBy(asc(marketCategories.sortOrder), asc(marketCategories.name))
+  ])
 
   if (!market || !isMarketVisible(market)) {
     throw createError({ statusCode: 404, statusMessage: 'Market not found' })
   }
 
-  const products = await db
-    .select()
-    .from(marketProducts)
-    .where(eq(marketProducts.marketId, marketId))
-    .orderBy(asc(marketProducts.sortOrder), asc(marketProducts.createdAt))
-
   const userId = await optionalUserId(event)
   const viewer = await buildViewerContext(products.map(product => product.id), userId, now)
 
   // 分類一次撈完再在記憶體裡配對，不要每件商品各查一次
-  const categories = await db
-    .select()
-    .from(marketCategories)
-    .orderBy(asc(marketCategories.sortOrder), asc(marketCategories.name))
-
   const categoryById = new Map(categories.map(category => [category.id, category]))
 
   return {

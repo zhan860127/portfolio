@@ -21,15 +21,43 @@ export async function buildViewerContext(
 
   const db = useDb()
 
-  // 候補名單要撈「所有人的」，因為順位與優先購買窗口都得看整個佇列
-  const allWaitlist = await db
-    .select()
-    .from(waitlistEntries)
-    .where(and(
-      inArray(waitlistEntries.productId, productIds),
-      inArray(waitlistEntries.status, ['waiting', 'notified'])
-    ))
-    .orderBy(asc(waitlistEntries.createdAt))
+  /*
+   * 三個查詢一次送出。原本候補先跑、追蹤與訂單等它回來才開始，
+   * 等於白白多付一次往返 —— 而這個專案的 function 與資料庫跨洲，
+   * 一次往返就是幾百毫秒。
+   *
+   * 候補名單要撈「所有人的」，因為順位與優先購買窗口都得看整個佇列；
+   * 追蹤與訂單則只在有登入時才需要。
+   */
+  const [allWaitlist, follows, orders] = await Promise.all([
+    db
+      .select()
+      .from(waitlistEntries)
+      .where(and(
+        inArray(waitlistEntries.productId, productIds),
+        inArray(waitlistEntries.status, ['waiting', 'notified'])
+      ))
+      .orderBy(asc(waitlistEntries.createdAt)),
+    userId
+      ? db
+          .select({ productId: productFollows.productId })
+          .from(productFollows)
+          .where(and(
+            eq(productFollows.userId, userId),
+            inArray(productFollows.productId, productIds)
+          ))
+      : Promise.resolve([]),
+    userId
+      ? db
+          .select()
+          .from(marketOrders)
+          .where(and(
+            eq(marketOrders.userId, userId),
+            inArray(marketOrders.productId, productIds),
+            ne(marketOrders.status, 'cancelled')
+          ))
+      : Promise.resolve([])
+  ])
 
   const waitlistByProduct = new Map<string, WaitlistEntry[]>()
   for (const entry of allWaitlist) {
@@ -45,24 +73,6 @@ export async function buildViewerContext(
   if (!userId) {
     return context
   }
-
-  const [follows, orders] = await Promise.all([
-    db
-      .select({ productId: productFollows.productId })
-      .from(productFollows)
-      .where(and(
-        eq(productFollows.userId, userId),
-        inArray(productFollows.productId, productIds)
-      )),
-    db
-      .select()
-      .from(marketOrders)
-      .where(and(
-        eq(marketOrders.userId, userId),
-        inArray(marketOrders.productId, productIds),
-        ne(marketOrders.status, 'cancelled')
-      ))
-  ])
 
   for (const follow of follows) {
     context.followedProductIds.add(follow.productId)

@@ -63,6 +63,18 @@ export default defineNuxtConfig({
       ignore: ['/_vercel', '/_ipx']
     },
     vercel: {
+      /*
+       * function 要跟資料庫同區域。
+       *
+       * 預設是 iad1（美國東岸），而 Neon 在 ap-southeast-1（新加坡）——
+       * 每一次 SQL 查詢都橫跨太平洋。實測每多一次往返就多約 400ms，
+       * 市集詳細頁要跑 6 次查詢，光是等網路就花掉將近 3 秒。
+       *
+       * sin1 同時也離台灣的客人更近，前端回應一起變快。
+       */
+      functions: {
+        regions: ['sin1']
+      },
       config: {
         version: 3,
         // Instagram 長效 token 每 60 天到期，必須在到期前換發；
