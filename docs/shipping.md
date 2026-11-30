@@ -145,13 +145,13 @@ WHERE id = ANY($2) AND user_id = $3 AND shipping_request_id IS NULL
 
 ## 7. 還沒做 / 要注意
 
-1. **本機已經跑過，Vercel 還沒。**
+1. **本機、Neon 的 `main` 與 `preview/release` 都已經跑過。**
    `pnpm run db:migrate` 套用在開發用的 Postgres 容器（`127.0.0.1:55432/market`），
    並驗證過表、16 個欄位、partial unique index 與 `shipping_status` enum 都在。
 
    `.env` 的連線字串指的是本機容器、不是 Neon（見 online-market.md §7.5），
    所以**正式環境那一份要另外跑**：Vercel 上的 Neon 連線字串只存在那邊的環境變數裡。
-   跑之前先看 §10.9 —— preview 與 production 目前共用同一個 Neon 資料庫。
+   注意 preview 與 production 用的是不同的 Neon 分支，兩邊都要套用，見 §10.9。
    內容是純新增（一個 enum、一張表、一個可為 NULL 的欄位），不會動到既有資料。
 2. **沒有從瀏覽器端到端跑過。** 填寄貨單需要 Google 登入（那是你的帳號），
    跟 §10.5 一樣的限制。已驗證的是：

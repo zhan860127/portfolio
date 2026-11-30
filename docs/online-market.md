@@ -47,7 +47,9 @@ Migration：`server/database/migrations/0001_online_market.sql`（純新增，�
 `0003_market_categories.sql` 新增作品分類（一張表，
 以及 `market_products` 一個可為 NULL 的 `category_id`）。
 
-0002 已套用在本機與 Neon；**0003 只套用在本機，Vercel 上的 Neon 還沒跑。**
+0002 與 0003 都已套用在本機、Neon 的 `main`，以及 preview 用的
+`preview/release` 分支（後者是用 Neon 的 Reset from parent 從 `main` 重置的）。
+新增 migration 時 preview 分支要另外處理，見 §10.9。
 
 | 表 | 用途 |
 |---|---|
@@ -422,30 +424,48 @@ $env:DATABASE_URL_TEST = "postgres://postgres:devpass@127.0.0.1:55432/market_tes
 另外 `AppHeader` 在 375px 寬會溢出畫面（加上「市集」之後更明顯），
 已改成不超出視窗、放不下時整列可水平捲動。
 
-### 10.9 ⚠️ 上線前必須拆開 preview 與 production 資料庫
+### 10.9 preview 與 production 已經是不同的資料庫（2026-11-27 更新）
 
-目前 Vercel 的 Preview 與 Production 兩個環境指向**完全同一個 Neon endpoint 與同一個 `neondb`**：
+**這一節原本寫的是「兩個環境指向同一個 Neon endpoint，上線前必須拆開」。
+那已經不成立了 —— Neon 的 Vercel 整合現在是「每個 git 分支一個資料庫分支」。**
 
-```
-preview     ep-sparkling-recipe-bi4af4ru...ap-southeast-1.aws.neon.tech/neondb
-production  ep-sparkling-recipe-bi4af4ru...ap-southeast-1.aws.neon.tech/neondb
-```
+Neon 專案 `holy-cell-82266903` 目前有：
 
-現階段這樣反而方便：在 preview 建好的活動同時就是正式資料，只要建一次。
-目前也沒有真實訂單可以被弄髒。
+| 分支 | 用途 | 從哪來 |
+|---|---|---|
+| `main` | Production | 本體 |
+| `preview/release` | `release` 分支的 preview | 整合自動從 `main` 複製 |
 
-**但在開放收單之前一定要拆開。** 否則 preview 上的一筆測試訂單會混進真實訂單，
-而且後台按「確認售出」會把一件真的作品標成已售完。
+原本擔心的「preview 的測試訂單混進真實訂單」因此自動解決了。
+但換來一個不直覺的陷阱，花了三小時才查出來，記在這裡：
 
-做法（擇一）：
+#### Vercel 介面上看到的 DATABASE_URL，不是 function 實際拿到的
 
-- **一條長期的 `preview` branch**：Neon dashboard 從 `main` 建分支，
-  再把 Vercel Preview 環境的 `DATABASE_URL` / `DATABASE_URL_UNPOOLED` 改指向它。
-  注意之後 `main` 的新 migration 不會自動同步到這條分支，要單獨跑或砍掉重建。
-- **每個 preview 部署自動開 branch**：Neon 的 Vercel integration 內建選項，
-  每次從 `main` 複製，schema 自動跟上，但對單人開發是多餘的複雜度。
+Settings → Environment Variables 顯示的值指向 **`main`**，
+但整合會在部署當下把 preview 部署的連線字串換成 **該分支的資料庫**。
+`vercel env ls` / `vercel env pull` 拿到的也是 `main` 那組。
 
-改完都要重新部署才生效（Vercel 的環境變數是部署當下綁定的）。
+結果就是：對著介面上那組連線字串跑 `pnpm run db:migrate`，
+**migrate 的是 `main`，preview 完全沒有被動到**，而畫面上看不出任何異常。
+
+#### 新增 migration 之後，preview 分支要自己處理
+
+`main` 跑過 migration 不會同步到既有的 preview 分支 —— 那個分支是某個時間點的複製品。
+兩個做法：
+
+- Neon → 該分支 → **Reset from parent**：變成 `main` 現在的樣子（資料會清空）
+- 或拿該分支自己的連線字串跑一次 `pnpm run db:migrate`（保留資料）
+
+#### 查這類問題的幾個著力點
+
+- **`vercel logs <部署網址>`** 會給出真正的錯誤。前台只會看到 `Server Error`，
+  日誌裡才有 `column "category_id" does not exist` 這種關鍵字。
+- **`x-vercel-cache`** 可以排除快取。是 `MISS` 就代表 function 真的執行了。
+- **`pg_stat_database` 的 `xact_commit`** 可以驗「流量到底進了哪個資料庫」：
+  先量空轉時的漂移，再連打 N 次 API 看計數有沒有跳 N 倍。
+  這是唯一能證明「function 連的不是這個資料庫」的辦法。
+- **`vercel redeploy` 不會重讀環境變數**，它沿用原部署的快照。改了變數要真的重新建置。
+- **本機 `vercel deploy` 不帶 git 分支**，所以分支層級的環境變數對它一律不生效。
 
 ### 10.7 既有程式碼的 lint 問題
 
