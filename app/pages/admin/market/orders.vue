@@ -20,6 +20,13 @@ interface AdminOrder {
   overdue: boolean
   buyerEmail: string
   buyerName: string | null
+  /** 這筆訂單被收進哪一張寄貨單。null = 客人還沒填 */
+  shipping: {
+    status: 'pending' | 'shipped' | 'cancelled'
+    statusLabel: string
+    recipientName: string | null
+    shippedAt: string | null
+  } | null
   payment: {
     bankLast5: string
     paidAmount: number
@@ -30,14 +37,23 @@ interface AdminOrder {
 }
 
 const toast = useToast()
-const statusFilter = ref('')
+
+/**
+ * reka-ui 的 SelectItem 不接受空字串當 value（會直接丟錯），
+ * 所以「全部狀態」要有自己的代號，送出查詢前再轉回「不帶這個參數」。
+ */
+const ALL_STATUSES = 'all'
+
+const statusFilter = ref(ALL_STATUSES)
+
+const statusQuery = computed(() => statusFilter.value === ALL_STATUSES ? undefined : statusFilter.value)
 
 const { data: orders, refresh, status } = await useFetch<AdminOrder[]>('/api/admin/market/orders', {
-  query: { status: statusFilter }
+  query: { status: statusQuery }
 })
 
 const STATUS_OPTIONS = [
-  { value: '', label: '全部狀態' },
+  { value: ALL_STATUSES, label: '全部狀態' },
   { value: 'pending_deposit', label: '待付訂金' },
   { value: 'payment_submitted', label: '待人工核對' },
   { value: 'deposit_confirmed', label: '已確認訂金' },
@@ -74,7 +90,9 @@ const ACTIONS: Record<string, Array<{ action: string, label: string, color: 'pri
 const busy = ref<string | null>(null)
 
 interface TransitionResult {
+  status: AdminOrder['status']
   statusLabel: string
+  productStatus: AdminOrder['productStatus']
   waitingCount: number
   /** 取消並釋放時，作品若直接保留給候補第一順位，這裡會帶回新訂單 */
   promoted: { orderId: string, userEmail: string } | null
@@ -93,6 +111,43 @@ function describeTransition(result: TransitionResult): string | undefined {
     : undefined
 }
 
+/**
+ * 把結果就地寫回那一列，而不是整頁重抓。
+ *
+ * 整頁重抓會讓畫面整個閃一下、捲動位置跑掉，連續處理十幾筆訂單時特別難用。
+ * 伺服器已經回傳新的訂單狀態與商品狀態，足夠更新這一列。
+ */
+function applyResult(orderId: string, result: TransitionResult) {
+  const list = orders.value
+
+  if (!list) {
+    return
+  }
+
+  const target = list.find(item => item.id === orderId)
+
+  if (!target) {
+    return
+  }
+
+  target.status = result.status
+  target.statusLabel = result.statusLabel
+  target.productStatus = result.productStatus
+  // 狀態一旦推進，原本的「已過期限」紅框就不該再留著
+  target.overdue = result.status === 'pending_deposit' && target.overdue
+}
+
+async function transition(order: AdminOrder, actionName: string): Promise<TransitionResult> {
+  const result = await $fetch<TransitionResult>(
+    `/api/admin/market/orders/${order.id}/transition`,
+    { method: 'POST', body: { action: actionName } }
+  )
+
+  applyResult(order.id, result)
+
+  return result
+}
+
 async function runAction(order: AdminOrder, action: { action: string, label: string, confirm?: string }) {
   if (action.confirm && !window.confirm(action.confirm)) {
     return
@@ -101,12 +156,12 @@ async function runAction(order: AdminOrder, action: { action: string, label: str
   busy.value = order.id
 
   try {
-    const result = await $fetch<TransitionResult>(
-      `/api/admin/market/orders/${order.id}/transition`,
-      { method: 'POST', body: { action: action.action } }
-    )
+    const result = await transition(order, action.action)
 
-    await refresh()
+    // 釋放後直接保留給候補者時會產生一筆新訂單，那一筆只能靠重抓才看得到
+    if (result.promoted) {
+      await refresh()
+    }
 
     toast.add({
       title: `已更新為「${result.statusLabel}」`,
@@ -120,6 +175,102 @@ async function runAction(order: AdminOrder, action: { action: string, label: str
     })
   } finally {
     busy.value = null
+  }
+}
+
+/* ------------------------------ 批次處理 ------------------------------ */
+
+/**
+ * 只有「往前推進」的兩個動作開放批次。
+ *
+ * 取消並釋放、標記逾期都要逐筆判斷（有沒有候補、要不要通知），
+ * 做成批次只會讓人一次按錯十筆，而那是不可逆的。
+ */
+const BATCH_ACTIONS = [
+  { action: 'confirm_deposit', label: '確認訂金入帳', confirm: null as string | null },
+  { action: 'confirm_sold', label: '確認售出', confirm: '這些作品會全部變成已售完，候補名單也會結束。確定嗎？' }
+]
+
+const selectedIds = ref<string[]>([])
+const batching = ref(false)
+const batchProgress = ref('')
+
+const selectedOrders = computed(() =>
+  (orders.value ?? []).filter(order => selectedIds.value.includes(order.id))
+)
+
+/**
+ * 只有「選取的訂單全部都能做這個動作」時才開放，不做靜默略過。
+ * 混選不同狀態時寧可讓按鈕消失，也不要讓人以為十筆都處理了、其實只動了三筆。
+ */
+const availableBatchActions = computed(() => {
+  const picked = selectedOrders.value
+
+  if (picked.length === 0) {
+    return []
+  }
+
+  return BATCH_ACTIONS.filter(batch =>
+    picked.every(order => (ACTIONS[order.status] ?? []).some(item => item.action === batch.action))
+  )
+})
+
+function toggleSelected(orderId: string) {
+  selectedIds.value = selectedIds.value.includes(orderId)
+    ? selectedIds.value.filter(id => id !== orderId)
+    : [...selectedIds.value, orderId]
+}
+
+function toggleAll() {
+  const visible = (orders.value ?? []).map(order => order.id)
+
+  selectedIds.value = selectedIds.value.length === visible.length ? [] : visible
+}
+
+async function runBatch(batch: typeof BATCH_ACTIONS[number]) {
+  const picked = [...selectedOrders.value]
+
+  if (picked.length === 0 || (batch.confirm && !window.confirm(`${batch.confirm}（共 ${picked.length} 筆）`))) {
+    return
+  }
+
+  batching.value = true
+
+  const failed: string[] = []
+  let promotedAny = false
+
+  try {
+    // 逐筆送，不開新的批次端點：每一筆都要留自己的 audit log，
+    // 而且其中一筆失敗時其他筆不該跟著 rollback。
+    for (const [index, order] of picked.entries()) {
+      batchProgress.value = `${index + 1} / ${picked.length}`
+
+      try {
+        const result = await transition(order, batch.action)
+
+        if (result.promoted) {
+          promotedAny = true
+        }
+      } catch (error) {
+        const message = (error as { data?: { statusMessage?: string } })?.data?.statusMessage ?? '失敗'
+        failed.push(`${order.productName}：${message}`)
+      }
+    }
+
+    if (promotedAny) {
+      await refresh()
+    }
+
+    selectedIds.value = failed.length > 0 ? selectedIds.value : []
+
+    toast.add({
+      title: `${picked.length - failed.length} / ${picked.length} 筆已更新`,
+      description: failed.length > 0 ? failed.slice(0, 3).join('；') : undefined,
+      color: failed.length > 0 ? 'warning' : 'success'
+    })
+  } finally {
+    batching.value = false
+    batchProgress.value = ''
   }
 }
 
@@ -181,19 +332,78 @@ const statusTone: Record<string, string> = {
       沒有符合條件的訂單。
     </p>
 
+    <div
+      v-if="orders && orders.length > 0"
+      class="mb-3 flex flex-wrap items-center gap-2"
+    >
+      <UButton
+        size="xs"
+        color="neutral"
+        variant="ghost"
+        @click="toggleAll"
+      >
+        {{ selectedIds.length === orders.length ? '取消全選' : '全選' }}
+      </UButton>
+
+      <template v-if="selectedIds.length > 0">
+        <span class="text-sm text-neutral-500">
+          已選 {{ selectedIds.length }} 筆
+          <span
+            v-if="batchProgress"
+            class="ml-1 tabular-nums"
+          >（處理中 {{ batchProgress }}）</span>
+        </span>
+
+        <UButton
+          v-for="batch in availableBatchActions"
+          :key="batch.action"
+          size="xs"
+          color="primary"
+          :loading="batching"
+          @click="runBatch(batch)"
+        >
+          {{ batch.label }}
+        </UButton>
+
+        <span
+          v-if="availableBatchActions.length === 0"
+          class="text-xs text-amber-600"
+        >
+          選取的訂單狀態不一致，沒有共同可執行的動作
+        </span>
+
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          @click="selectedIds = []"
+        >
+          取消選取
+        </UButton>
+      </template>
+    </div>
+
     <ul
-      v-else
+      v-if="orders && orders.length > 0"
       class="space-y-3"
     >
       <li
         v-for="order in orders"
         :key="order.id"
         class="rounded-xl border p-4"
-        :class="order.overdue
-          ? 'border-red-300 dark:border-red-500/40'
-          : 'border-neutral-200 dark:border-neutral-800'"
+        :class="[
+          order.overdue ? 'border-red-300 dark:border-red-500/40' : 'border-neutral-200 dark:border-neutral-800',
+          selectedIds.includes(order.id) ? 'bg-primary-50/40 dark:bg-primary-500/5' : ''
+        ]"
       >
         <div class="flex flex-wrap gap-4">
+          <input
+            type="checkbox"
+            class="mt-1 size-4 shrink-0 accent-primary-500"
+            :checked="selectedIds.includes(order.id)"
+            :aria-label="`選取 ${order.productName} 的訂單`"
+            @change="toggleSelected(order.id)"
+          >
           <img
             v-if="order.productImage"
             :src="order.productImage"
@@ -219,6 +429,19 @@ const statusTone: Record<string, string> = {
               >
                 已過期限
               </span>
+              <!--
+                「已確認訂金」與「已確認訂金而且寄出了」在訂單狀態上是同一個值，
+                差別在寄貨單。不標出來的話這兩種情況在畫面上長得一模一樣。
+              -->
+              <span
+                v-if="order.shipping"
+                class="shrink-0 rounded-full px-2 py-0.5 text-xs"
+                :class="order.shipping.status === 'shipped'
+                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300'
+                  : 'bg-sky-100 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300'"
+              >
+                寄貨單．{{ order.shipping.statusLabel }}
+              </span>
             </div>
 
             <p class="text-xs text-neutral-500">
@@ -231,6 +454,18 @@ const statusTone: Record<string, string> = {
             <p class="text-sm">
               NT$ {{ order.amount.toLocaleString('zh-TW') }}．
               應付訂金 NT$ {{ order.deposit.toLocaleString('zh-TW') }}
+            </p>
+            <p
+              v-if="order.shipping"
+              class="text-xs text-neutral-500"
+            >
+              寄給 {{ order.shipping.recipientName || '—' }}
+              <template v-if="order.shipping.shippedAt">
+                ．已於 {{ formatTime(order.shipping.shippedAt) }} 寄出
+              </template>
+              <template v-else>
+                ．尚未寄出
+              </template>
             </p>
 
             <div

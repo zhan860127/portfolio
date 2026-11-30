@@ -1,5 +1,7 @@
 import { and, desc, eq, inArray } from 'drizzle-orm'
-import { marketOrders, marketProducts, markets, paymentSubmissions, users } from '../../../database/schema'
+import { marketOrders, marketProducts, markets, paymentSubmissions, shippingRequests, users } from '../../../database/schema'
+// 自動匯入在正式 build 不可靠（見 45604b8），新的 util 一律明確匯入
+import { SHIPPING_STATUS_LABELS } from '../../../utils/shipping'
 import type { MarketOrderStatus } from '../../../database/schema'
 
 const ORDER_STATUSES: MarketOrderStatus[] = [
@@ -43,12 +45,17 @@ export default defineEventHandler(async (event) => {
       productStatus: marketProducts.status,
       productCode: marketProducts.code,
       buyerEmail: users.email,
-      buyerName: users.name
+      buyerName: users.name,
+      // 「已確認訂金」與「已確認訂金而且寄出了」在畫面上必須分得出來
+      shippingStatus: shippingRequests.status,
+      shippingShippedAt: shippingRequests.shippedAt,
+      shippingRecipient: shippingRequests.recipientName
     })
     .from(marketOrders)
     .innerJoin(markets, eq(marketOrders.marketId, markets.id))
     .innerJoin(marketProducts, eq(marketOrders.productId, marketProducts.id))
     .innerJoin(users, eq(marketOrders.userId, users.id))
+    .leftJoin(shippingRequests, eq(marketOrders.shippingRequestId, shippingRequests.id))
     .where(conditions.length > 0 ? and(...conditions) : undefined)
     .orderBy(desc(marketOrders.createdAt))
     .limit(500)
@@ -79,6 +86,14 @@ export default defineEventHandler(async (event) => {
       productStatus: row.productStatus,
       buyerEmail: row.buyerEmail,
       buyerName: row.buyerName,
+      shipping: row.shippingStatus
+        ? {
+            status: row.shippingStatus,
+            statusLabel: SHIPPING_STATUS_LABELS[row.shippingStatus],
+            recipientName: row.shippingRecipient,
+            shippedAt: row.shippingShippedAt?.toISOString() ?? null
+          }
+        : null,
       // 已過繳款期限但狀態還沒被標記：後台要能一眼看到，不等排程
       overdue: row.order.status === 'pending_deposit'
         && row.order.expiresAt !== null

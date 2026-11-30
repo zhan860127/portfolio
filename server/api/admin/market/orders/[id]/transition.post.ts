@@ -189,6 +189,8 @@ export default defineEventHandler(async (event) => {
     status: updated.status,
     statusLabel: ORDER_STATUS_LABELS[updated.status],
     productId: existing.productId,
+    // 回傳商品的新狀態，後台就能只更新這一列，不必整頁重抓
+    productStatus: outcome.promoted ? 'reserved' : config.product,
     waitingCount,
     promoted: outcome.promoted
       ? { orderId: outcome.promoted.order.id, userEmail: outcome.promoted.email }

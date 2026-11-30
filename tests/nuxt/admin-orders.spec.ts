@@ -1,0 +1,173 @@
+// @vitest-environment nuxt
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
+import { readBody } from 'h3'
+import AdminOrdersPage from '../../app/pages/admin/market/orders.vue'
+
+/**
+ * 後台訂單管理。
+ *
+ * 三件事要鎖住：
+ * 1. 「已確認訂金」與「已確認訂金而且寄出了」在畫面上必須分得出來
+ * 2. 批次動作只在選取的訂單狀態一致時出現，不做靜默略過
+ * 3. 按完動作只更新那一列，不整頁重抓
+ */
+
+const ORDER_A = '11111111-1111-4111-8111-111111111111'
+const ORDER_B = '22222222-2222-4222-8222-222222222222'
+
+function makeOrder(id: string, overrides: Record<string, unknown> = {}) {
+  return {
+    id,
+    marketId: '33333333-3333-4333-8333-333333333333',
+    marketTitle: '清嶼冬季線上',
+    productId: 'product-' + id,
+    productName: '森野 0' + id.slice(0, 1),
+    productImage: null,
+    productCode: null,
+    productStatus: 'reserved',
+    amount: 890,
+    deposit: 600,
+    status: 'deposit_confirmed',
+    statusLabel: '已確認訂金',
+    expiresAt: null,
+    createdAt: '2026-11-27T10:00:00.000Z',
+    overdue: false,
+    buyerEmail: 'buyer@test.local',
+    buyerName: '買家',
+    payment: null,
+    shipping: null,
+    ...overrides
+  }
+}
+
+let orders: ReturnType<typeof makeOrder>[] = []
+let listCalls = 0
+let transitionBody: Record<string, unknown> | null = null
+
+registerEndpoint('/api/admin/market/orders', () => {
+  listCalls += 1
+
+  return orders
+})
+
+registerEndpoint(`/api/admin/market/orders/${ORDER_A}/transition`, async (event) => {
+  transitionBody = await readBody(event)
+
+  return {
+    success: true,
+    status: 'completed',
+    statusLabel: '已完成',
+    productId: 'product-a',
+    productStatus: 'sold',
+    waitingCount: 0,
+    promoted: null
+  }
+})
+
+async function mountPage() {
+  clearNuxtData()
+  listCalls = 0
+  transitionBody = null
+
+  return await mountSuspended(AdminOrdersPage)
+}
+
+beforeEach(() => {
+  orders = [makeOrder(ORDER_A), makeOrder(ORDER_B)]
+})
+
+describe('寄貨狀態要看得出來', () => {
+  it('還沒填寄貨單時不顯示徽章', async () => {
+    const wrapper = await mountPage()
+
+    expect(wrapper.text()).not.toContain('寄貨單．')
+  })
+
+  it('已經填了但還沒寄出，標成「待出貨」', async () => {
+    orders = [makeOrder(ORDER_A, {
+      shipping: { status: 'pending', statusLabel: '待出貨', recipientName: '王小明', shippedAt: null }
+    })]
+
+    const wrapper = await mountPage()
+    const text = wrapper.text()
+
+    expect(text).toContain('寄貨單．待出貨')
+    expect(text).toContain('寄給 王小明')
+    expect(text).toContain('尚未寄出')
+  })
+
+  it('已寄出的訂單跟只是確認訂金的長得不一樣', async () => {
+    orders = [makeOrder(ORDER_A, {
+      shipping: { status: 'shipped', statusLabel: '已寄出', recipientName: '王小明', shippedAt: '2026-11-29T02:00:00.000Z' }
+    })]
+
+    const wrapper = await mountPage()
+    const text = wrapper.text()
+
+    // 訂單狀態仍然是「已確認訂金」，差別只在寄貨單那一欄
+    expect(text).toContain('已確認訂金')
+    expect(text).toContain('寄貨單．已寄出')
+    expect(text).toContain('寄出')
+  })
+})
+
+describe('批次動作', () => {
+  function checkboxes(wrapper: Awaited<ReturnType<typeof mountPage>>) {
+    return wrapper.findAll('input[type="checkbox"]')
+  }
+
+  it('沒選東西時不顯示批次按鈕', async () => {
+    const wrapper = await mountPage()
+
+    expect(wrapper.text()).not.toContain('已選')
+  })
+
+  it('選取狀態一致的訂單時，出現共同可做的動作', async () => {
+    const wrapper = await mountPage()
+
+    await checkboxes(wrapper)[0]!.setValue(true)
+    await checkboxes(wrapper)[1]!.setValue(true)
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.text()).toContain('已選 2 筆')
+    expect(wrapper.text()).toContain('確認售出')
+  })
+
+  it('混選不同狀態時不給批次，而不是默默只做一半', async () => {
+    orders = [makeOrder(ORDER_A), makeOrder(ORDER_B, { status: 'pending_deposit', statusLabel: '待付訂金' })]
+
+    const wrapper = await mountPage()
+
+    await checkboxes(wrapper)[0]!.setValue(true)
+    await checkboxes(wrapper)[1]!.setValue(true)
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.text()).toContain('狀態不一致')
+  })
+})
+
+describe('按完動作不整頁重抓', () => {
+  it('只更新那一列，訂單列表不會再打一次 API', async () => {
+    // 測試環境沒有 window.confirm，直接塞一個
+    vi.stubGlobal('confirm', () => true)
+
+    const wrapper = await mountPage()
+    const callsAfterMount = listCalls
+
+    const sold = wrapper.findAll('button').find(button => button.text() === '確認售出')
+
+    expect(sold).toBeTruthy()
+
+    await sold!.trigger('click')
+    await vi.waitFor(() => expect(transitionBody).not.toBeNull())
+    await wrapper.vm.$nextTick()
+
+    expect(transitionBody).toMatchObject({ action: 'confirm_sold' })
+    // 關鍵：清單端點沒有被重打
+    expect(listCalls).toBe(callsAfterMount)
+    expect(wrapper.text()).toContain('已完成')
+
+    vi.unstubAllGlobals()
+  })
+})
