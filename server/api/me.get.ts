@@ -30,7 +30,18 @@ export default defineEventHandler(async (event) => {
         .limit(1)
     : []
 
-  const user = existing ?? await requireDbUser(event)
+  /*
+   * 只讀的快路徑把一層自我修復弄丟了，所以這裡補回來。
+   *
+   * ADMIN_EMAILS 的作用是「每次取得使用者時重新確認種子管理員的 role」。
+   * 原本每次都走 upsert，所以資料列的 role 萬一落後（被改過、或是在設定
+   * ADMIN_EMAILS 之前就建立的），下一次呼叫就會自己補回 admin。
+   * 純讀取會讓那層修復失效 —— 實際踩到過：role 停在 user，後台全部 404。
+   *
+   * 所以只有「讀得到，而且 role 已經與 ADMIN_EMAILS 一致」才用快路徑。
+   */
+  const stale = !existing || (isSeedAdminEmail(existing.email) && existing.role !== 'admin')
+  const user = stale ? await requireDbUser(event) : existing
 
   return {
     loggedIn: true,
