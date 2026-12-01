@@ -59,17 +59,17 @@ useHead({
       </template>
     </LandingHero>
 
-    <LandingMappage :page>
+    <!-- <LandingMappage :page>
       <LandingWorkExperience :page />
-    </LandingMappage>
-    <UPageSection
+    </LandingMappage> -->
+    <!-- <UPageSection
       :ui="{
         container: '!pt-0 lg:grid lg:grid-cols-2 lg:gap-0'
       }"
     >
       <LandingAbout :page />
       <LandingAboutQuote :page />
-    </UPageSection>
+    </UPageSection> -->
 
     <LandingInstagram :page />
     <!-- <LandingBlog :page />
