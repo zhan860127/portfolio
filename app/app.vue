@@ -1,5 +1,14 @@
 <script setup lang="ts">
 const colorMode = useColorMode()
+colorMode.preference = 'light'
+colorMode.value = 'light'
+
+if (import.meta.client) {
+  onMounted(() => {
+    document.documentElement.classList.remove('dark')
+    document.documentElement.classList.add('light')
+  })
+}
 
 const color = computed(() => colorMode.value === 'dark' ? '#020618' : 'white')
 
@@ -53,9 +62,20 @@ const [{ data: navigation }, { data: files }] = await Promise.all([
 </script>
 
 <template>
-  <UApp>
+  <!--
+    Toast 只給站內通知用（使用者正開著網站時，新通知跳一下）。
+    放在導覽列「下方」：頂部是固定的導覽膠囊（市集全螢幕則是標題列），蓋上去就點不到；
+    底部又是購買按鈕。viewport 本身不接點擊（pointer-events-none），只有 Toast 卡片會。
+    後台的動作結果仍然走 useActionFeedback 狀態列。
+  -->
+  <UApp :toaster="{ position: 'top-center', duration: 5000, max: 1, ui: { viewport: 'top-[4.75rem] sm:top-[5.5rem] pointer-events-none' } }">
+    <!--
+      換頁要等頁面自己的資料抓完才會渲染（Nuxt 會把舊畫面留在原地），
+      沒有這條進度條的話，按下去到畫面更新之間完全沒有任何回饋。
+    -->
+    <NuxtLoadingIndicator color="var(--color-brand-500)" />
     <NuxtLayout>
-      <UMain class="relative">
+      <UMain class="relative min-h-0 flex-1">
         <NuxtPage />
       </UMain>
     </NuxtLayout>

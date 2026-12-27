@@ -42,6 +42,25 @@ useSeoMeta({
 
 const articleLink = computed(() => `${window?.location}`)
 
+// 複製的回饋直接長在按鈕上，不跳通知
+const linkCopied = ref(false)
+const copyFailed = ref(false)
+
+let copiedTimer: ReturnType<typeof setTimeout> | undefined
+
+async function onCopyLink() {
+  // 瀏覽器可能擋下剪貼簿權限，失敗時也要講一聲，不能安靜地什麼都沒發生
+  copyFailed.value = !(await copyToClipboard(articleLink.value))
+  linkCopied.value = !copyFailed.value
+  clearTimeout(copiedTimer)
+  copiedTimer = setTimeout(() => {
+    linkCopied.value = false
+    copyFailed.value = false
+  }, 2500)
+}
+
+onScopeDispose(() => clearTimeout(copiedTimer))
+
 const formatDate = (dateString: string) => {
   return new Date(dateString).toLocaleDateString('en-US', {
     year: 'numeric',
@@ -106,8 +125,9 @@ const formatDate = (dateString: string) => {
               size="sm"
               variant="link"
               color="neutral"
-              label="Copy link"
-              @click="copyToClipboard(articleLink, 'Article link copied to clipboard')"
+              :label="copyFailed ? 'Copy failed' : (linkCopied ? 'Link copied' : 'Copy link')"
+              :icon="linkCopied ? 'i-lucide-check' : undefined"
+              @click="onCopyLink"
             />
           </div>
           <UContentSurround :surround />

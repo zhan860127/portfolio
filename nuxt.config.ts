@@ -18,7 +18,8 @@ export default defineNuxtConfig({
     provider: process.env.VERCEL ? 'vercel' : 'ipx',
     },
    devServer: {
-    host: "0.0.0.0"
+    host: "0.0.0.0",
+    port: 3000   // 固定使用 3000
   },
   devtools: {
     enabled: true
@@ -31,7 +32,7 @@ export default defineNuxtConfig({
         host: process.env.NGROK_HOST,
         port: 443
       },
-      
+
       allowedHosts: [
         ".*\.ngrok-free\.app$",
         ".*\.ngrok\.io$",
@@ -44,17 +45,14 @@ export default defineNuxtConfig({
   content: {
    
   },
+ 
   nitro: {
     externals: {
       external: ['better-sqlite3']
     },
     
-    publicAssets: [
-    {
-      dir: 'secrets',
-      maxAge: 60 * 60 * 24 * 365
-    }
-  ],serverAssets: [{
+    // secrets/ 僅供 server 端讀取，不可放進 publicAssets（會被掛在站台根路徑對外提供）
+    serverAssets: [{
     baseName: 'secrets',
     dir: './secrets'
   }],
@@ -63,8 +61,31 @@ export default defineNuxtConfig({
     prerender: {
       // 避免 build 時爬蟲去抓虛擬路徑導致失敗
       ignore: ['/_vercel', '/_ipx']
+    },
+    vercel: {
+      /*
+       * function 要跟資料庫同區域。
+       *
+       * 預設是 iad1（美國東岸），而 Neon 在 ap-southeast-1（新加坡）——
+       * 每一次 SQL 查詢都橫跨太平洋。實測每多一次往返就多約 400ms，
+       * 市集詳細頁要跑 6 次查詢，光是等網路就花掉將近 3 秒。
+       *
+       * sin1 同時也離台灣的客人更近，前端回應一起變快。
+       */
+      functions: {
+        regions: ['sin1']
+      },
+      config: {
+        version: 3,
+        // Instagram 長效 token 每 60 天到期，必須在到期前換發；
+        // 端點本身會判斷是否真的到了該換的時候，每天空跑成本極低
+        crons: [{
+          path: '/api/cron/instagram-token-refresh',
+          schedule: '0 4 * * *'
+        }]
+      }
     }
-  
+
   },
 
   eslint: {
@@ -83,7 +104,13 @@ export default defineNuxtConfig({
     },
     googleCredentialsPath: process.env.NUXT_GOOGLE_APPLICATION_CREDENTIALS_JSON || `./secrets/credentials.json`,
     googleSpreadsheetId: process.env.GOOGLE_SPREADSHEET_ID,
-    instagramAccessToken: process.env.INSTAGRAM_ACCESS_TOKEN
+    // 首次授權取得的 token；換發後以 KV 的版本為準
+    instagramAccessToken: process.env.INSTAGRAM_ACCESS_TOKEN,
+    // Vercel KV（Upstash）整合注入，用來存放換發後的 token
+    kvRestApiUrl: process.env.KV_REST_API_URL,
+    kvRestApiToken: process.env.KV_REST_API_TOKEN,
+    // Vercel Cron 觸發時帶的 Bearer token
+    cronSecret: process.env.CRON_SECRET
   }
 
 })

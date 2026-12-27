@@ -6,7 +6,12 @@ import { storeToRefs } from 'pinia'
 const route = useRoute()
 const cartStore = useCartStore()
 const productStore = useProductStore()
-const toast = useToast()
+// 加入購物車的結果直接寫在按鈕旁邊，不跳通知
+const added = ref(false)
+
+let addedTimer: ReturnType<typeof setTimeout> | undefined
+
+onScopeDispose(() => clearTimeout(addedTimer))
 const { products } = storeToRefs(productStore)
 
 // Ensure products are fetched if navigating directly
@@ -29,12 +34,9 @@ useHead({
 function addToCart() {
   if (product.value) {
     cartStore.addToCart(product.value)
-    toast.add({
-      title: 'Added to cart',
-      description: `${product.value.title} has been added to your cart.`,
-      icon: 'i-heroicons-check-circle',
-      color: 'success'
-    })
+    added.value = true
+    clearTimeout(addedTimer)
+    addedTimer = setTimeout(() => (added.value = false), 2500)
   }
 }
 </script>
@@ -89,14 +91,21 @@ function addToCart() {
             </div>
           </div>
 
-          <div class="mt-10 flex sm:flex-col1">
+          <div class="mt-10 sm:flex-col1">
             <UButton
               size="xl"
               block
               @click="addToCart"
             >
-              Add to cart
+              {{ added ? 'Added to cart' : 'Add to cart' }}
             </UButton>
+            <p
+              v-if="added"
+              class="mt-2 text-center text-sm text-primary-700 dark:text-primary-400"
+              aria-live="polite"
+            >
+              {{ product.title }} 已加入購物車
+            </p>
           </div>
         </div>
       </div>
