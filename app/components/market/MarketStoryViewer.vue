@@ -42,6 +42,7 @@ const { loggedIn } = useUserSession()
 const index = ref(Math.max(0, props.products.findIndex(product => product.id === props.initialProductId)))
 const sheetOpen = ref(false)
 const detailOpen = ref(false)
+const photoLoaded = ref(false)
 const zoomed = ref(false)
 const viewed = ref(new Set<number>([0]))
 
@@ -66,7 +67,64 @@ const preloadSrcs = computed(() =>
     .filter(position => position !== index.value)
     .map(position => props.products[position]?.images[0]?.src)
     .filter((src): src is string => Boolean(src))
+    .map(src => marketImage(src, MARKET_IMAGE_WIDTH.full))
 )
+
+/**
+ * 進場後在背景把清單裡每件作品的縮圖與主圖抓進瀏覽器快取，
+ * 之後切分類、切作品就不用再等。一次一張，不跟眼前這張搶頻寬；
+ * 客人開了省流量模式就不做。
+ */
+const marketImage = useMarketImage()
+const cached = new Set<string>()
+const queue: string[] = []
+let caching = false
+let stopped = false
+
+function cacheNext() {
+  const url = stopped ? undefined : queue.shift()
+  caching = Boolean(url)
+
+  if (!url) {
+    return
+  }
+
+  const image = new Image()
+  image.onload = image.onerror = cacheNext
+  image.src = url
+}
+
+function cacheProductImages() {
+  if ((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) {
+    return
+  }
+
+  const sources = props.products
+    .map(product => product.images[0]?.src)
+    .filter((src): src is string => Boolean(src))
+
+  // 縮圖小，整批先抓；主圖接著排
+  for (const width of [MARKET_IMAGE_WIDTH.thumb, MARKET_IMAGE_WIDTH.full]) {
+    for (const src of sources) {
+      const url = marketImage(src, width)
+
+      if (!cached.has(url)) {
+        cached.add(url)
+        queue.push(url)
+      }
+    }
+  }
+
+  if (!caching) {
+    cacheNext()
+  }
+}
+
+onMounted(cacheProductImages)
+watch(() => props.products, cacheProductImages)
+onBeforeUnmount(() => {
+  stopped = true
+})
 
 /**
  * 切換分類時 products 會換成另一批，index 必須跟著搬。
@@ -316,6 +374,43 @@ function handleTap(event: PointerEvent) {
   lastTapAt = now
 }
 
+/*
+ * 照片以外的地方（頂部列、商品資訊區）也能上滑開啟列表，整個畫面都算數。
+ * 這裡只認「上滑」：左右切換與縮放仍限定在照片上。
+ * 刻意不做 pointer capture，否則按鈕的 click 會被搶走。
+ */
+let outsideStart: { id: number, x: number, y: number } | null = null
+
+function onOutsidePointerDown(event: PointerEvent) {
+  const inSurface = surface.value?.contains(event.target as Node)
+
+  // 第二根手指放下就放棄：那不是單指上滑
+  outsideStart = inSurface || outsideStart || sheetOpen.value || detailOpen.value
+    ? null
+    : { id: event.pointerId, x: event.clientX, y: event.clientY }
+}
+
+function onOutsidePointerUp(event: PointerEvent) {
+  const start = outsideStart
+  outsideStart = null
+
+  if (!start || start.id !== event.pointerId) {
+    return
+  }
+
+  const intent = resolveGestureIntent({
+    zoomed: false,
+    sheetOpen: false,
+    pointers: 1,
+    dx: event.clientX - start.x,
+    dy: event.clientY - start.y
+  })
+
+  if (intent === 'open-sheet') {
+    sheetOpen.value = true
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /*  鍵盤與輪詢                                                         */
 /* ------------------------------------------------------------------ */
@@ -424,6 +519,10 @@ const statusBadge = computed(() => {
     return '即將開放'
   }
 
+  if (product && (product.quantity ?? 1) > 1 && product.status === 'available') {
+    return `${product.statusLabel}．剩 ${product.remaining} 個`
+  }
+
   return product?.statusLabel ?? ''
 })
 
@@ -492,13 +591,16 @@ function onPrimaryAction() {
   <div
     class="relative flex h-dvh w-full flex-col bg-paper text-neutral-800"
     :style="{ paddingTop: 'var(--market-safe-top)', paddingBottom: 'var(--market-safe-bottom)' }"
+    @pointerdown="onOutsidePointerDown"
+    @pointerup="onOutsidePointerUp"
+    @pointercancel="outsideStart = null"
   >
     <!--
       頂部：進度線 + 品牌與活動名稱。
       圖示一律 18px（lucide 的線寬 2 縮到這個尺寸約等於 1.5px），
       觸控範圍 40px 但用負 margin 把圖示本體對齊頁面左右 20px 的邊界。
     -->
-    <header class="relative z-20 shrink-0 px-5 pt-2.5">
+    <header class="relative z-20 shrink-0 touch-none px-5 pt-2.5">
       <div
         class="flex gap-[3px]"
         role="progressbar"
@@ -611,8 +713,14 @@ function onPrimaryAction() {
           :alt="current?.name ?? ''"
           priority="eager"
           @zoom-change="zoomed = $event"
+          @loaded="photoLoaded = true"
         />
       </div>
+
+      <MarketZoomHint
+        :ready="photoLoaded"
+        :zoomed="zoomed"
+      />
 
       <!-- 前後各一件先下載，但不佔版面也不接手勢 -->
       <img
@@ -666,7 +774,7 @@ function onPrimaryAction() {
     -->
     <footer
       v-if="current"
-      class="relative z-20 shrink-0 bg-paper px-5 pb-3 pt-5"
+      class="relative z-20 shrink-0 touch-none select-none bg-paper px-5 pb-3 pt-5"
     >
       <div class="mx-auto w-full max-w-md sm:max-w-lg lg:max-w-xl">
         <div class="flex min-h-[1.375rem] items-center justify-between gap-3">
@@ -707,6 +815,10 @@ function onPrimaryAction() {
             :original-price="current.specifications?.originalPrice"
           />
           <span class="text-[11px] tracking-[0.08em] text-neutral-500">訂金 NT$ {{ current.deposit.toLocaleString('zh-TW') }}</span>
+          <span
+            v-if="(current.quantity ?? 1) > 1"
+            class="text-[11px] tracking-[0.08em] text-neutral-500"
+          >共 {{ current.quantity }} 個．每人限購 1 個</span>
         </p>
 
         <!-- 開賣前：只說還不能訂，並給客人詢問細節的管道。開放時間只出現在下面的按鈕上 -->
