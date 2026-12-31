@@ -8,7 +8,8 @@ const shipment = {
   storeCode: null,
   shipping: 0,
   cod: 290,
-  items: [{ productName: '森野 01' }, { productName: '森野 02' }]
+  items: [{ productName: '森野 01' }, { productName: '森野 02' }],
+  createdAt: '2026-11-27T16:30:00.000Z'
 }
 
 describe('門市店號', () => {
@@ -36,8 +37,8 @@ describe('賣貨便 CSV', () => {
     const { csv, unresolved, outOfRange } = buildMyshipCsv([shipment])
     const [header, row] = csv.slice(1).split('\r\n')
 
-    expect(header).toBe('"＊取件人姓名","＊取件人手機","＊取件門市","* 溫層","＊商品","＊訂單金額","＊運費金額"')
-    expect(row).toBe('"王小明","=""0912345678""","=""990536""","常溫","森野 01、森野 02",290,0')
+    expect(header).toBe('"＊取件人姓名","＊取件人手機","＊取件門市","* 溫層","＊商品","＊訂單金額","＊運費金額","送出時間"')
+    expect(row).toBe('"王小明","=""0912345678""","=""990536""","常溫","森野 01、森野 02",290,0,"2026/11/28 00:30"')
     expect(unresolved).toEqual([])
     expect(outOfRange).toEqual([])
   })
