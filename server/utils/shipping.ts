@@ -11,13 +11,16 @@ import type { MarketOrder, MarketOrderStatus, ShippingItemSnapshot, ShippingRequ
  */
 
 /**
- * 運費固定 80 元（以「分」為單位，與全站金額一致）。
+ * 免運特價：運費收 0 元（以「分」為單位，與全站金額一致）。
  *
  * 一張寄貨單收一次，不是每件作品各收一次 —— 一張寄貨單就是一個包裹。
  * 這個數字是伺服器端的唯一事實來源：前端只顯示 API 回傳的值，
- * 不自己寫死 80，否則哪天調整運費會變成兩邊不一致。
+ * 不自己寫死金額，否則哪天調整運費會變成兩邊不一致。
  */
-export const SHIPPING_FEE_CENTS = 80 * 100
+export const SHIPPING_FEE_CENTS = 0
+
+/** 原價運費，只用來在畫面上顯示劃掉的金額，不會拿來收費。 */
+export const SHIPPING_ORIGINAL_FEE_CENTS = 80 * 100
 
 /**
  * 可以併進寄貨單的訂單狀態。
@@ -111,15 +114,16 @@ export interface ShipmentSummary {
 /**
  * 併單的金額統計。
  *
- * 貨到付款要收的錢 = 作品金額合計 − 已付訂金 + 運費。
- * 訂金是下單時就付掉的，所以取貨時只收尾款；少扣這一段客人會被收兩次訂金。
+ * 貨到付款要收的錢 = 作品金額合計 − 已收金額 + 運費。
+ * 已收金額預設是訂金，管理員調整過就以調整值為準；少扣這一段客人會被重複收款。
+ * depositPaidCents 這個欄位名稱沿用舊的，內容是已收金額合計。
  */
 export function summarizeShipment(
-  orders: Pick<MarketOrder, 'id' | 'amountCents' | 'depositCents' | 'productNameSnapshot'>[],
+  orders: (Pick<MarketOrder, 'id' | 'amountCents' | 'depositCents' | 'productNameSnapshot'> & Partial<Pick<MarketOrder, 'receivedCents'>>)[],
   feeCents: number = SHIPPING_FEE_CENTS
 ): ShipmentSummary {
   const itemTotalCents = orders.reduce((sum, order) => sum + order.amountCents, 0)
-  const depositPaidCents = orders.reduce((sum, order) => sum + order.depositCents, 0)
+  const depositPaidCents = orders.reduce((sum, order) => sum + (order.receivedCents ?? order.depositCents), 0)
 
   return {
     itemTotalCents,
@@ -131,7 +135,8 @@ export function summarizeShipment(
       orderId: order.id,
       productName: order.productNameSnapshot,
       amountCents: order.amountCents,
-      depositCents: order.depositCents
+      depositCents: order.depositCents,
+      ...(order.receivedCents != null && { receivedCents: order.receivedCents })
     }))
   }
 }
@@ -151,7 +156,7 @@ export interface ApiShippingRequest {
   depositPaid: number
   shipping: number
   cod: number
-  items: Array<{ orderId: string, productName: string, amount: number, deposit: number }>
+  items: Array<{ orderId: string, productName: string, amount: number, deposit: number, received: number }>
   status: ShippingStatus
   statusLabel: string
   canEdit: boolean
@@ -176,7 +181,8 @@ export function toApiShippingRequest(request: ShippingRequest): ApiShippingReque
       orderId: item.orderId,
       productName: item.productName,
       amount: item.amountCents / 100,
-      deposit: item.depositCents / 100
+      deposit: item.depositCents / 100,
+      received: (item.receivedCents ?? item.depositCents) / 100
     })),
     status: request.status,
     statusLabel: SHIPPING_STATUS_LABELS[request.status],

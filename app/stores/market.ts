@@ -69,6 +69,8 @@ export interface MarketOrder {
   productImage: string | null
   amount: number
   deposit: number
+  /** 實際已收金額；沒調整過就是訂金 */
+  received: number
   status: 'pending_deposit' | 'payment_submitted' | 'deposit_confirmed' | 'completed' | 'expired' | 'cancelled'
   statusLabel: string
   expiresAt: string | null
@@ -113,6 +115,7 @@ export interface ShippingItem {
   productName: string
   amount: number
   deposit: number
+  received: number
 }
 
 export interface ShippingRequest {
@@ -146,6 +149,8 @@ export interface ShippableOrder extends MarketOrder {
 
 export interface ShippingOverview {
   shippingFee: number
+  /** 原價運費；比 shippingFee 高時畫面顯示劃掉的原價 */
+  shippingOriginalFee: number
   current: ShippingRequest | null
   history: ShippingRequest[]
   eligibleOrders: ShippableOrder[]

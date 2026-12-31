@@ -29,6 +29,8 @@ function makeOrder(overrides: Partial<MarketOrder> = {}): MarketOrder {
     productImageSnapshot: null,
     status: 'deposit_confirmed',
     shippingRequestId: null,
+    receivedCents: null,
+    receivedNote: null,
     expiresAt: null,
     note: null,
     createdAt: new Date('2026-06-01T00:00:00Z'),
@@ -38,17 +40,17 @@ function makeOrder(overrides: Partial<MarketOrder> = {}): MarketOrder {
 }
 
 describe('運費', () => {
-  it('固定 80 元', () => {
-    expect(SHIPPING_FEE_CENTS).toBe(8000)
+  it('目前免運', () => {
+    expect(SHIPPING_FEE_CENTS).toBe(0)
   })
 
   it('一張寄貨單只收一次，不是每件各收一次', () => {
-    const one = summarizeShipment([makeOrder()])
+    const one = summarizeShipment([makeOrder()], 8000)
     const three = summarizeShipment([
       makeOrder({ id: 'a' }),
       makeOrder({ id: 'b' }),
       makeOrder({ id: 'c' })
-    ])
+    ], 8000)
 
     expect(one.shippingCents).toBe(8000)
     expect(three.shippingCents).toBe(8000)
@@ -60,7 +62,7 @@ describe('貨到付款金額', () => {
     const summary = summarizeShipment([
       makeOrder({ id: 'a', amountCents: 160000, depositCents: 50000 }),
       makeOrder({ id: 'b', amountCents: 240000, depositCents: 80000 })
-    ])
+    ], 8000)
 
     expect(summary.itemTotalCents).toBe(400000)
     expect(summary.depositPaidCents).toBe(130000)
@@ -69,13 +71,13 @@ describe('貨到付款金額', () => {
   })
 
   it('訂金已經付清時仍然要收運費', () => {
-    const summary = summarizeShipment([makeOrder({ amountCents: 160000, depositCents: 160000 })])
+    const summary = summarizeShipment([makeOrder({ amountCents: 160000, depositCents: 160000 })], 8000)
 
     expect(summary.codCents).toBe(8000)
   })
 
   it('訂金被設定得比售價還高時不會出現負數', () => {
-    const summary = summarizeShipment([makeOrder({ amountCents: 100000, depositCents: 150000 })])
+    const summary = summarizeShipment([makeOrder({ amountCents: 100000, depositCents: 150000 })], 8000)
 
     expect(summary.codCents).toBe(8000)
   })
@@ -86,6 +88,33 @@ describe('貨到付款金額', () => {
     expect(summary.items).toEqual([
       { orderId: 'a', productName: '盤築花器', amountCents: 160000, depositCents: 50000 }
     ])
+  })
+})
+
+describe('已收金額調整過的訂單', () => {
+  it('付清的那件不再收尾款，沒調整的照收', () => {
+    const summary = summarizeShipment([
+      makeOrder({ id: 'a', amountCents: 160000, depositCents: 50000, receivedCents: 160000 }),
+      makeOrder({ id: 'b', amountCents: 240000, depositCents: 80000 })
+    ])
+
+    expect(summary.depositPaidCents).toBe(240000)
+    expect(summary.codCents).toBe(160000)
+  })
+
+  it('已收 0 元是有效的調整，不能退回當成訂金', () => {
+    const summary = summarizeShipment([makeOrder({ receivedCents: 0 })])
+
+    expect(summary.codCents).toBe(160000)
+  })
+})
+
+describe('免運特價', () => {
+  it('取貨時只收尾款，不加運費', () => {
+    const summary = summarizeShipment([makeOrder({ amountCents: 160000, depositCents: 50000 })])
+
+    expect(summary.shippingCents).toBe(0)
+    expect(summary.codCents).toBe(110000)
   })
 })
 

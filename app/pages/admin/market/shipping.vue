@@ -21,7 +21,7 @@ interface AdminShippingRequest {
   depositPaid: number
   shipping: number
   cod: number
-  items: Array<{ orderId: string, productName: string, amount: number, deposit: number }>
+  items: Array<{ orderId: string, productName: string, productCode: string | null, amount: number, deposit: number, received: number }>
   status: 'pending' | 'shipped' | 'cancelled'
   statusLabel: string
   shippedAt: string | null
@@ -93,6 +93,11 @@ async function copyShipping(request: AdminShippingRequest) {
   }
 }
 
+/** 有訂單的已收金額不是訂金（例如付清），出貨前要留意代收金額 */
+function isAdjusted(request: AdminShippingRequest) {
+  return request.items.some(item => item.received !== item.deposit)
+}
+
 function money(value: number) {
   return 'NT$ ' + value.toLocaleString('zh-TW')
 }
@@ -110,7 +115,7 @@ function formatTime(value: string) {
           寄貨單管理
         </h1>
         <p class="mt-1 text-sm text-neutral-500">
-          客人填的 7-ELEVEN 貨到付款資訊，運費固定 NT$ 80
+          客人填的 7-ELEVEN 貨到付款資訊，目前免運（原價 NT$ 80）
         </p>
       </div>
       <div class="flex gap-2">
@@ -237,7 +242,7 @@ function formatTime(value: string) {
             </div>
             <div class="flex justify-between">
               <dt class="text-neutral-500">
-                已付訂金
+                {{ isAdjusted(request) ? '已收金額' : '已付訂金' }}
               </dt>
               <dd>− {{ money(request.depositPaid) }}</dd>
             </div>
@@ -256,14 +261,29 @@ function formatTime(value: string) {
           </dl>
         </div>
 
+        <p
+          v-if="isAdjusted(request)"
+          class="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-500/15 dark:text-amber-300"
+        >
+          出貨前請注意：有商品的已收金額不是訂金，代收金額是 {{ money(request.cod) }}。
+        </p>
+
         <ul class="mt-4 space-y-1 border-t border-neutral-200 pt-3 text-sm dark:border-neutral-800">
           <li
             v-for="item in request.items"
             :key="item.orderId"
             class="flex justify-between gap-4"
           >
-            <span class="truncate">
+            <span class="min-w-0 break-words">
+              <span
+                class="mr-2 font-mono"
+                :class="item.productCode ? 'font-semibold' : 'text-neutral-400'"
+              >{{ item.productCode || '無編號' }}</span>
               {{ item.productName }}
+              <span
+                v-if="item.received !== item.deposit"
+                class="ml-1 text-xs text-amber-700 dark:text-amber-300"
+              >{{ item.received >= item.amount ? '已付清' : `已收 ${money(item.received)}` }}</span>
               <span class="font-mono text-xs text-neutral-400">{{ item.orderId.slice(0, 8).toUpperCase() }}</span>
             </span>
             <span class="shrink-0 text-neutral-500">{{ money(item.amount) }}</span>
