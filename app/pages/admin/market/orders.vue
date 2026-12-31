@@ -290,6 +290,14 @@ async function runBatch(batch: typeof BATCH_ACTIONS[number]) {
   }
 }
 
+/**
+ * 訂單已經走到可以寄的階段，客人卻還沒填寄貨單 —— 需要提醒客人的就是這些。
+ * 條件與伺服器端的 SHIPPABLE_ORDER_STATUSES 一致。
+ */
+function awaitingShippingForm(order: AdminOrder) {
+  return !order.shipping && (order.status === 'deposit_confirmed' || order.status === 'completed')
+}
+
 function formatTime(value: string) {
   return new Date(value).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei' })
 }
@@ -462,6 +470,12 @@ const statusTone: Record<string, string> = {
                   : 'bg-sky-100 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300'"
               >
                 寄貨單．{{ order.shipping.statusLabel }}
+              </span>
+              <span
+                v-else-if="awaitingShippingForm(order)"
+                class="shrink-0 rounded-full bg-orange-100 px-2 py-0.5 text-xs text-orange-800 dark:bg-orange-500/15 dark:text-orange-300"
+              >
+                未填寄貨單
               </span>
             </div>
 
