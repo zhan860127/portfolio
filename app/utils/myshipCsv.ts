@@ -1,5 +1,6 @@
 /**
- * 賣貨便「訂單匯入」用的 CSV。欄位名稱與順序照匯入範本。
+ * 賣貨便「訂單匯入」用的 CSV。前七欄的名稱與順序照匯入範本；
+ * 最後的「送出時間」是給自己對單用的，貼進範本時不用帶。
  *
  * 純函式、明確匯入門市清單，單元測試不需要 Nuxt 環境。
  */
@@ -15,9 +16,11 @@ export interface MyshipShipment {
   /** 貨到付款代收（元），已含運費 */
   cod: number
   items: Array<{ productName: string }>
+  /** 客人送出寄貨單的時間（ISO 字串） */
+  createdAt: string
 }
 
-const HEADERS = ['＊取件人姓名', '＊取件人手機', '＊取件門市', '* 溫層', '＊商品', '＊訂單金額', '＊運費金額']
+const HEADERS = ['＊取件人姓名', '＊取件人手機', '＊取件門市', '* 溫層', '＊商品', '＊訂單金額', '＊運費金額', '送出時間']
 
 /** 客人打的店名可能帶「7-11」「門市」或用「臺」，比對前先統一。 */
 function normalizeStoreName(name: string): string {
@@ -80,6 +83,14 @@ function textCell(value: string): string {
   return `"${safe.replace(/"/g, '""')}"`
 }
 
+/** 台北時間，格式 2026/12/31 22:30。 */
+function formatSubmittedAt(value: string): string {
+  return new Date(value)
+    .toLocaleString('sv-SE', { timeZone: 'Asia/Taipei' })
+    .slice(0, 16)
+    .replace(/-/g, '/')
+}
+
 /** 手機與店號用 ="..." 包起來，否則 Excel 開 CSV 時會把開頭的 0 吃掉。 */
 function digitsCell(value: string): string {
   return /^\d+$/.test(value) ? `"=""${value}"""` : textCell(value)
@@ -110,7 +121,8 @@ export function buildMyshipCsv(shipments: MyshipShipment[]) {
       // 範本上限 200 字
       textCell(shipment.items.map(item => item.productName).join('、').slice(0, 200)),
       shipment.cod - shipment.shipping,
-      shipment.shipping
+      shipment.shipping,
+      textCell(formatSubmittedAt(shipment.createdAt))
     ].join(',')
   })
 
