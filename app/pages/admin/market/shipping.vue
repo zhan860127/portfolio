@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { buildMyshipCsv } from '~/utils/myshipCsv'
+
 definePageMeta({ middleware: 'admin' })
 useSeoMeta({ title: '寄貨單管理', robots: 'noindex' })
 
@@ -93,6 +95,52 @@ async function copyShipping(request: AdminShippingRequest) {
   }
 }
 
+const exporting = ref(false)
+
+/**
+ * 下載賣貨便批次匯入用的 CSV。
+ *
+ * 一律重抓「待出貨」，跟畫面目前的篩選與新舊無關 —— 匯出已寄出的單會重複寄件。
+ */
+async function downloadCsv() {
+  exporting.value = true
+
+  try {
+    const pending = await $fetch<AdminShippingRequest[]>('/api/admin/market/shipping', {
+      query: { status: 'pending' }
+    })
+
+    if (pending.length === 0) {
+      inform('沒有待出貨的寄貨單')
+
+      return
+    }
+
+    const { csv, unresolved, outOfRange } = buildMyshipCsv(pending)
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `myship-${new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Taipei' })}.csv`
+    link.click()
+    URL.revokeObjectURL(url)
+
+    const warnings = [
+      unresolved.length > 0 ? `門市要人工找店號：${unresolved.join('、')}` : null,
+      outOfRange.length > 0 ? `代收金額不在 55～20,000 元，賣貨便會擋：${outOfRange.join('、')}` : null
+    ].filter(Boolean).join('；')
+
+    if (warnings) {
+      inform(`已下載 ${pending.length} 筆，匯入前請先處理`, warnings)
+    } else {
+      succeed(`已下載 ${pending.length} 筆`)
+    }
+  } catch (error) {
+    fail((error as { data?: { statusMessage?: string } })?.data?.statusMessage ?? '下載失敗')
+  } finally {
+    exporting.value = false
+  }
+}
+
 /** 有訂單的已收金額不是訂金（例如付清），出貨前要留意代收金額 */
 function isAdjusted(request: AdminShippingRequest) {
   return request.items.some(item => item.received !== item.deposit)
@@ -126,6 +174,14 @@ function formatTime(value: string) {
           icon="i-lucide-arrow-left"
         >
           回後台
+        </UButton>
+        <UButton
+          color="primary"
+          icon="i-lucide-download"
+          :loading="exporting"
+          @click="downloadCsv"
+        >
+          下載賣貨便 CSV
         </UButton>
         <UButton
           color="neutral"
