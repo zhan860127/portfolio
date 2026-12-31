@@ -87,6 +87,22 @@ describe('寄貨狀態要看得出來', () => {
     expect(wrapper.text()).not.toContain('寄貨單．')
   })
 
+  it('可以寄但還沒填寄貨單的訂單，標成「未填寄貨單」', async () => {
+    orders = [makeOrder(ORDER_A, { status: 'completed', statusLabel: '已完成' })]
+
+    const wrapper = await mountPage()
+
+    expect(wrapper.text()).toContain('未填寄貨單')
+  })
+
+  it('還沒確認訂金的訂單不標「未填寄貨單」', async () => {
+    orders = [makeOrder(ORDER_A, { status: 'pending_deposit', statusLabel: '待付訂金' })]
+
+    const wrapper = await mountPage()
+
+    expect(wrapper.text()).not.toContain('未填寄貨單')
+  })
+
   it('已經填了但還沒寄出，標成「待出貨」', async () => {
     orders = [makeOrder(ORDER_A, {
       shipping: { status: 'pending', statusLabel: '待出貨', recipientName: '王小明', shippedAt: null }
