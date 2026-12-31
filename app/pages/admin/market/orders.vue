@@ -70,12 +70,16 @@ function isMismatch(order: AdminOrder) {
 
 const mismatchOnly = ref(false)
 const mismatchCount = computed(() => (orders.value ?? []).filter(isMismatch).length)
+const unfilledOnly = ref(false)
+const unfilledCount = computed(() => (orders.value ?? []).filter(awaitingShippingForm).length)
 const visibleOrders = computed(() =>
-  (orders.value ?? []).filter(order => !mismatchOnly.value || isMismatch(order))
+  (orders.value ?? []).filter(order =>
+    (!mismatchOnly.value || isMismatch(order))
+    && (!unfilledOnly.value || awaitingShippingForm(order)))
 )
 
 // 篩選範圍變了，看不到的訂單不能還留在選取裡被批次處理
-watch([mismatchOnly, statusFilter], () => {
+watch([mismatchOnly, unfilledOnly, statusFilter], () => {
   selectedIds.value = []
 })
 
@@ -385,6 +389,14 @@ const statusTone: Record<string, string> = {
         </h1>
       </div>
       <div class="flex flex-wrap items-center gap-2">
+        <UButton
+          :color="unfilledOnly ? 'primary' : 'neutral'"
+          :variant="unfilledOnly ? 'solid' : 'outline'"
+          :aria-pressed="unfilledOnly"
+          @click="unfilledOnly = !unfilledOnly"
+        >
+          未填寄貨單（{{ unfilledCount }}）
+        </UButton>
         <UButton
           :color="mismatchOnly ? 'primary' : 'neutral'"
           :variant="mismatchOnly ? 'solid' : 'outline'"
